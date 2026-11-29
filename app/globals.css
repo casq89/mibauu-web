@@ -69,7 +69,6 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --font-rounded: var(--font-fredoka), ui-rounded, sans-serif;
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-primary: #f2c4d5;

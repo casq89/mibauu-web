@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import 'react-confirm-alert/src/react-confirm-alert.css';
 import './globals.css';
+import './landing.css';
 import { Toast } from '@/components/toast';
 import { THEME_INIT_SCRIPT } from '@/hooks/use-theme';
 
