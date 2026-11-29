@@ -1,0 +1,75 @@
+name: Deploy
+
+# Builds the app on GitHub (the VPS is too small to run `next build` comfortably), uploads the
+# result to /opt/mibauu/app on the VPS and restarts the `mibauu-web` service.
+# Images (/opt/mibauu/uploads) and secrets (/opt/mibauu/.env) live outside the app folder and
+# are never touched. Database migrations (db/migrations) are still applied by hand.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+# Never run two deploys at the same time; a newer push waits for the running one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      # Read by next.config.ts at build time (allowed image URLs).
+      APP_URL: https://mibauu.com
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+
+      - run: yarn install --frozen-lockfile
+      # Build first: it generates next-env.d.ts, which the full typecheck needs.
+      - run: yarn build
+      - run: yarn typecheck
+      - run: yarn lint
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      # Uploads the code, the build and node_modules (built on Linux x64, like the VPS).
+      # Excluded paths are not deleted on the server either: `.next/cache` keeps the server's
+      # image cache. Files end up owned by the `mibauu` service user.
+      - name: Upload
+        run: |
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='/storage/' \
+            --exclude='/.next/cache/' \
+            --exclude='.env*' \
+            --rsync-path='sudo rsync' \
+            --chown=mibauu:mibauu \
+            ./ ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/mibauu/app/
+
+      - name: Restart and check
+        run: |
+          ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} '
+            sudo systemctl restart mibauu-web
+            for i in $(seq 1 20); do
+              code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3001/login || true)
+              [ "$code" = "200" ] && echo "mibauu-web is up" && exit 0
+              sleep 3
+            done
+            echo "mibauu-web did not answer 200 on /login" >&2
+            sudo journalctl -u mibauu-web -n 50 --no-pager >&2
+            exit 1
+          '

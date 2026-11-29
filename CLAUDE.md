@@ -22,13 +22,15 @@ There are three sibling repos at the same level (`../`):
 
 The goal is to run everything on a **self-managed VPS** with no third-party backend platform:
 
-1. **Self-hosted PostgreSQL** on the VPS. — ✅ local Docker DB done
+1. **Self-hosted PostgreSQL** on the VPS. — ✅ Docker DB for development, native PostgreSQL 18 in production
 2. **Image storage on the VPS disk** (no separate CMS: decided, images are only uploaded through product/offer forms). — ✅ local-disk driver; static assets (logo, favicon, fallback) live in `public/`
 3. **This Next.js app also acts as the backend** (Route Handlers under `app/api/**`), which **removes the `mibauu-backend` repo**. — ✅ all endpoints ported and tested
 4. **Own auth**. — ✅ done (`admin_user` table + JWT, roles `admin`/`staff`, user management screen). Password reset / account self-service by email is **not** built yet (no mail server).
 5. **Frontend talks only to `/api`**. — ✅ done; the old platform SDK and env vars were removed
 
-Still pending: the mobile app changes listed in "Pending work in the mobile app" below, migrate legacy images (or re-upload them), deploy to the VPS (with `UPLOADS_DIR` on a persistent volume, backed up together with the DB).
+6. **Deploy to the VPS**. — ✅ live at https://mibauu.com since 2026-11-28 (see "Production" below)
+
+Still pending: the mobile app changes listed in "Pending work in the mobile app" below, migrate legacy images (or re-upload them), an off-server copy of the backups.
 
 The migration is done **step by step, guided by the user**. Do not jump ahead or make changes beyond what is asked at each step.
 
@@ -43,7 +45,7 @@ The migration is done **step by step, guided by the user**. Do not jump ahead or
 
 The mobile app is **out of scope for now**; this backend is ready for it. When the user starts on it, take this into account:
 
-1. **Base URL**: point `EXPO_PUBLIC_BFF_URL` to this app. Every legacy `/functions/v1/<function>` path keeps working through the rewrites.
+1. **Base URL**: point `EXPO_PUBLIC_BFF_URL` to this app (`https://mibauu.com` in production). Every legacy `/functions/v1/<function>` path keeps working through the rewrites.
 2. **Checkout must create an order**: today the cart's "checkout" (`app/(tabs)/cart/index.tsx`) does not call the backend. It must `POST mobile-orders` (`/api/mobile/orders`) with `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }`:
    - The app needs a form for the customer data (there are no customer accounts; use the same `device_id` the app already sends for consents).
    - Handle the errors: **409** `Not enough stock for "<name>" (available: n)` (stock changed since the cart was filled: refresh the product and let the user adjust) and **400** `Product id: n is not available` (product disabled/deleted: remove it from the cart). Nothing is created on either error.
@@ -218,3 +220,22 @@ docker compose exec db psql -U mibauu -d mibauu
 | `APP_URL` | public base URL, used for absolute image URLs |
 | `UPLOADS_DIR` | local image storage directory (default `./storage/uploads`, gitignored) |
 | `POSTGRES_USER/PASSWORD/DB/PORT` | Docker Compose DB settings (have defaults) |
+
+In production they live in `/opt/mibauu/.env` (see below). `APP_URL` is also read **at build time** by `next.config.ts` (`images.remotePatterns`), so it must be set when running `yarn build`.
+
+## Production (VPS)
+
+Live at **https://mibauu.com** since 2026-11-28. The user runs the server commands themselves; Claude prepares the commands/scripts and reviews the output. Step-by-step operator instructions are in `README.md` ("Production").
+
+- **Shared server**: Ubuntu 26.04, 1 vCPU, ~1.6 GB RAM (+1 GB swap, +2 GB `/swapfile-mibauu` added because `next build` needs it). Another unrelated site runs on the same VPS: its own block in `/etc/caddy/Caddyfile`, a Node backend on `127.0.0.1:3000` (`backend.service`) and the system Node (`/usr/bin/node`, v26). **Never modify that block, that port or the system Node**; mibauu uses port **3001**. No Docker on the server (decided: not needed).
+- **DNS**: Cloudflare. `A @` → VPS IP, `CNAME www` → apex (Caddy redirects `www` to the apex). Caddy gets the certificates itself; with the Cloudflare proxy on, SSL mode must be **Full (strict)** (Flexible causes a redirect loop).
+- **Caddy** (system service): `mibauu.com { encode zstd gzip; reverse_proxy 127.0.0.1:3001 }`. Always `caddy validate` before `systemctl reload caddy` (reload does not drop the other site).
+- **App**: systemd `mibauu-web.service`, user `mibauu` (system user, home `/opt/mibauu`), `EnvironmentFile=/opt/mibauu/.env`, `ExecStart=/opt/mibauu/app/node_modules/.bin/next start -H 127.0.0.1 -p 3001`, `Restart=on-failure`, enabled at boot, `After=postgresql.service`. yarn 1 is installed in `/usr/local/bin` (it must be on `sudo`'s PATH). Build/install run as `mibauu` with the `.env` sourced.
+- **Folders**: `/opt/mibauu/app` (code, replaced on deploy), `/opt/mibauu/uploads` (`UPLOADS_DIR`, persistent, never inside the app folder), `/opt/mibauu/.env` (`chmod 600`).
+- **Database**: native PostgreSQL **18** (dev uses 17 in Docker; dumps from 17 restore fine), localhost only. Role and database `mibauu`, created with `TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'es'` to match dev ordering. Connection string in `/root/mibauu-db.env`. The initial data is the dev snapshot (`yarn snapshot:save`), restored with `psql --single-transaction`; the admin password was changed afterwards (dev password is not valid there). Schema changes: apply the `db/migrations/` scripts there too.
+- **Backups**: `/usr/local/bin/mibauu-backup` via `/etc/cron.d/mibauu-backup` (03:30 daily): `pg_dump -Fc` + `uploads` tarball in `/var/backups/mibauu`, 14 days. They are on the same server: off-server copy is pending.
+- **Deploys**: GitHub Actions `.github/workflows/deploy.yml` (same approach as the user's other project on this VPS): on push to `main` (not for Markdown-only changes) or by hand, it builds on GitHub (`APP_URL=https://mibauu.com`), runs typecheck + lint, rsyncs the repo with `.next` and `node_modules` to `/opt/mibauu/app` (`--rsync-path='sudo rsync' --chown=mibauu:mibauu`, `--delete`, excluding `.git`, `.github`, `/storage`, `/.next/cache`, `.env*`) and restarts `mibauu-web`, failing if `/login` does not answer 200. Building on GitHub avoids `next build` on the 1.6 GB VPS. Secrets in the GitHub environment `production`: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` (the repo is **public**: never write the IP, the SSH user or keys in it). `VPS_USER` needs passwordless `sudo rsync` and `sudo systemctl restart mibauu-web`. **Migrations are not run by the workflow**: apply new `db/migrations` scripts on the VPS before pushing code that needs them. The first deploy was a hand-made tarball; if one is ever needed again, anchor the tar excludes to the root (`--exclude=./storage`): an unanchored `storage` also dropped `server/storage` and broke the build.
+
+## Git history note
+
+On 2026-11-28 all the migration work was committed as `migration` and **`main` was force-pushed** (user's decision), replacing 4 older remote commits from a collaborator (product/category name filters, category/price-range filters, category image structure) built on the pre-migration structure. They are kept only in the local branch `backup/remote-main-adiaz` on the user's PC. The price-range filter is the only feature from them not present in the current dashboard. Collaborators with an old clone must reset to `origin/main`.
