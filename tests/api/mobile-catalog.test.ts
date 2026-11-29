@@ -111,13 +111,8 @@ describe('GET /api/mobile/products', () => {
     expect((await api(`/api/mobile/products/${products.noStock.id}`)).body.data).toEqual([]);
   });
 
-  it('is reachable through the legacy /functions/v1/mobile-products path', async () => {
-    const { status, body } = await api('/functions/v1/mobile-products?promotion=true');
-    expect(status).toBe(200);
-    expect(idsOf(body.data)).toContain(products.promo.id);
-  });
 
-  it('sends the legacy CORS headers', async () => {
+  it('sends the CORS headers', async () => {
     const { headers } = await api('/api/mobile/products');
     expect(headers.get('access-control-allow-origin')).toBe('*');
   });
@@ -145,11 +140,11 @@ describe('PUT /api/mobile/products/:id (stock purchase)', () => {
     expect(check.body.data[0].stock).toBe(1);
   });
 
-  it('works through the legacy path and can reach zero stock', async () => {
-    const { status, body } = await api(
-      `/functions/v1/mobile-products/${products.forPurchase.id}`,
-      { method: 'PUT', json: { stock: 1 } }
-    );
+  it('can reach zero stock', async () => {
+    const { status, body } = await api(`/api/mobile/products/${products.forPurchase.id}`, {
+      method: 'PUT',
+      json: { stock: 1 },
+    });
     expect(status).toBe(200);
     expect(body.data[0].stock).toBe(0);
 
@@ -195,9 +190,6 @@ describe('GET /api/mobile/categories', () => {
 
     const hidden = await api(`/api/mobile/categories/${disabledCategory.id}`);
     expect(hidden.body.data).toEqual([]);
-
-    const legacy = await api(`/functions/v1/mobile-categories/${enabledCategory.id}`);
-    expect(idsOf(legacy.body.data)).toEqual([enabledCategory.id]);
   });
 });
 
@@ -218,8 +210,5 @@ describe('GET /api/mobile/offers', () => {
     expect(ids).toContain(enabled.id);
     expect(ids).not.toContain(disabled.id);
     expect(ids).toEqual([...ids].sort((a, b) => a - b));
-
-    const legacy = await api('/functions/v1/mobile-offer');
-    expect(idsOf(legacy.body.data)).toContain(enabled.id);
   });
 });

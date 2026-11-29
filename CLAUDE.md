@@ -35,7 +35,7 @@ Still pending: the mobile app changes listed in "Pending work in the mobile app"
 The migration is done **step by step, guided by the user**. Do not jump ahead or make changes beyond what is asked at each step.
 
 ### Migration constraints
-- **Do not break the mobile app**: it calls `${EXPO_PUBLIC_BFF_URL}/functions/v1/<function>` (`../mibauu-mobile/services/common/serviceBase.ts`). The legacy paths are kept working through rewrites in `next.config.ts`, so the mobile app only has to change its base URL.
+- **Mobile app paths**: the app still calls the old backend as `${EXPO_PUBLIC_BFF_URL}/functions/v1/<function>` (`../mibauu-mobile/services/common/serviceBase.ts`). The `/functions/v1` rewrites were **removed on 2026-11-29** (user's decision): when the app is connected to this backend it must call the `/api/...` paths directly (mapping in "Pending work in the mobile app" below).
 - Keep the response contract: success → `{ data: ... }`, error → `{ error: string }` (the frontend reads `error.response.data.error` in `utils/requests.ts`). Exception kept from legacy: login returns `{ token, user }` unwrapped.
 - Single-record endpoints (`GET/PUT /x/:id`, `POST /x`) return **arrays** (legacy behavior); a missing id on `GET` returns `{ data: [] }`.
 - Legacy image files live in the old hosted storage and are **not migrated yet**: the dashboard shows the fallback image (`public/fallback.webp`) for missing ones. When migrating, rewrite `products.imagen_url` / `offer.image`. Storage ignores URLs it does not own when deleting.
@@ -45,7 +45,17 @@ The migration is done **step by step, guided by the user**. Do not jump ahead or
 
 The mobile app is **out of scope for now**; this backend is ready for it. When the user starts on it, take this into account:
 
-1. **Base URL**: point `EXPO_PUBLIC_BFF_URL` to this app (`https://mibauu.com` in production). Every legacy `/functions/v1/<function>` path keeps working through the rewrites.
+1. **Base URL and paths**: point `EXPO_PUBLIC_BFF_URL` to this app (`https://mibauu.com` in production) and replace the `/functions/v1/<function>` paths (no longer served, they answer 404):
+
+   | Old (`/functions/v1/…`) | New |
+   |---|---|
+   | `login` | `/api/auth/login` |
+   | `products`, `categories`, `offers`, `consents` | `/api/products`, `/api/categories`, `/api/offers`, `/api/consents` |
+   | `mobile-products[/:id]` | `/api/mobile/products[/:id]` |
+   | `mobile-categories[/:id]` | `/api/mobile/categories[/:id]` |
+   | `mobile-offer` | `/api/mobile/offers` |
+   | `mobile-consents[/:deviceId]` | `/api/mobile/consents[/:deviceId]` |
+   | (new) | `/api/mobile/orders` |
 2. **Checkout must create an order**: today the cart's "checkout" (`app/(tabs)/cart/index.tsx`) does not call the backend. It must `POST mobile-orders` (`/api/mobile/orders`) with `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }`:
    - The app needs a form for the customer data (there are no customer accounts; use the same `device_id` the app already sends for consents).
    - Handle the errors: **409** `Not enough stock for "<name>" (available: n)` (stock changed since the cart was filled: refresh the product and let the user adjust) and **400** `Product id: n is not available` (product disabled/deleted: remove it from the cart). Nothing is created on either error.
@@ -154,27 +164,27 @@ Import alias: `@/*` → repo root.
 
 ## API endpoints
 
-New path → legacy path (rewritten in `next.config.ts`, CORS `*` on both).
+CORS `*` on every `/api` path (`next.config.ts`).
 
-| New path | Legacy | Methods | Auth | Notes |
-|---|---|---|---|---|
-| `/api/auth/login` | `login` | POST | no | `{ email, password }` → `{ token, user: { email } }` |
-| `/api/auth/me` | — | GET | yes | `{ data: { user: { id, email, name, role } } }`; used by the dashboard to verify the session and read the role. Login's `user` has the same shape |
-| `/api/users[/:id]` | — | GET, POST, PUT, DELETE | **admin** | JSON. POST `{ email, password (≥ 8), name?, enable? }`; PUT is partial, `password: ''` keeps it; responses never include `password_hash`/`token_version` |
-| `/api/orders[/:id]` | — | GET, PUT | yes | newest first, each with `items`; PUT `{ status }` only (see Orders rules) |
-| `/api/products[/:id]` | `products` | GET, POST, PUT, DELETE | yes | multipart; `code` from sequence on create; image required on create |
-| `/api/categories[/:id]` | `categories` | GET, POST, PUT, DELETE | yes | multipart; image required on create; PUT is partial (only the fields sent, image optional); deleting sets products' `category_id` to NULL and removes the image |
-| `/api/offers[/:id]` | `offers` | GET, POST, PUT, DELETE | yes | multipart; image required on create (16:9 banner: the mobile app shows it full width with the name/description over the bottom-left) |
-| `/api/consents[/:id]` | `consents` | GET | yes | |
-| `/api/mobile/products[/:id]` | `mobile-products` | GET, PUT | no | GET: `enable` and `stock > 0`, filters `?promotion=true\|false&category_id=n`; PUT `{ stock: n }` atomically subtracts n (400 if not enough); legacy: orders now handle stock, retire it once the app places orders through `/mobile/orders` |
-| `/api/mobile/categories[/:id]` | `mobile-categories` | GET | no | enabled only |
-| `/api/mobile/offers` | `mobile-offer` | GET | no | enabled only |
-| `/api/mobile/consents` | `mobile-consents` | POST | no | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }` |
-| `/api/mobile/orders` | `mobile-orders` | POST | no | JSON `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }` → 201 with the created order (status `pending`) |
-| `/api/mobile/consents/:deviceId` | `mobile-consents/:id` | GET | no | |
-| `/api/images/:name` | — | GET | no | serves stored images (immutable cache) |
+| Path | Methods | Auth | Notes |
+|---|---|---|---|
+| `/api/auth/login` | POST | no | `{ email, password }` → `{ token, user: { email } }` |
+| `/api/auth/me` | GET | yes | `{ data: { user: { id, email, name, role } } }`; used by the dashboard to verify the session and read the role. Login's `user` has the same shape |
+| `/api/users[/:id]` | GET, POST, PUT, DELETE | **admin** | JSON. POST `{ email, password (≥ 8), name?, enable? }`; PUT is partial, `password: ''` keeps it; responses never include `password_hash`/`token_version` |
+| `/api/orders[/:id]` | GET, PUT | yes | newest first, each with `items`; PUT `{ status }` only (see Orders rules) |
+| `/api/products[/:id]` | GET, POST, PUT, DELETE | yes | multipart; `code` from sequence on create; image required on create |
+| `/api/categories[/:id]` | GET, POST, PUT, DELETE | yes | multipart; image required on create; PUT is partial (only the fields sent, image optional); deleting sets products' `category_id` to NULL and removes the image |
+| `/api/offers[/:id]` | GET, POST, PUT, DELETE | yes | multipart; image required on create (16:9 banner: the mobile app shows it full width with the name/description over the bottom-left) |
+| `/api/consents[/:id]` | GET | yes | |
+| `/api/mobile/products[/:id]` | GET, PUT | no | GET: `enable` and `stock > 0`, filters `?promotion=true\|false&category_id=n`; PUT `{ stock: n }` atomically subtracts n (400 if not enough); legacy: orders now handle stock, retire it once the app places orders through `/mobile/orders` |
+| `/api/mobile/categories[/:id]` | GET | no | enabled only |
+| `/api/mobile/offers` | GET | no | enabled only |
+| `/api/mobile/consents` | POST | no | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }` |
+| `/api/mobile/orders` | POST | no | JSON `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }` → 201 with the created order (status `pending`) |
+| `/api/mobile/consents/:deviceId` | GET | no | |
+| `/api/images/:name` | GET | no | serves stored images (immutable cache) |
 
-Behavior changes vs. legacy (intentional): explicit auth in code (legacy relied on the platform's JWT check); input validation (legacy accepted anything); 404 for unknown ids on PUT/DELETE (legacy 400); stock can no longer go negative; consent POST only accepts `device_id` + `consent_options`.
+Behavior changes vs. legacy (intentional): the `/functions/v1` paths are gone (use `/api/...`); explicit auth in code (legacy relied on the platform's JWT check); input validation (legacy accepted anything); 404 for unknown ids on PUT/DELETE (legacy 400); stock can no longer go negative; consent POST only accepts `device_id` + `consent_options`.
 
 ## Database
 
@@ -207,7 +217,7 @@ docker compose exec db psql -U mibauu -d mibauu
 - `tests/api/global-setup.ts` creates the **`mibauu_test`** database if missing, rebuilds its schema, creates the test users, and starts its own `next dev` on port **3100** with `NEXT_DIST_DIR=.next-test` (so it can run next to your own `yarn dev`) and `UPLOADS_DIR=./storage/test-uploads`.
 - Requires `docker compose up -d`. Override with `TEST_DATABASE_URL`, or set `API_BASE_URL` to run against an already-running server.
 - The test schema is **rebuilt from `001_schema.sql` on every run** (`DROP SCHEMA public CASCADE`), so schema changes need no manual step there. Test users: `ADMIN` (admin), `STAFF` (staff), `DISABLED_ADMIN` (disabled); use `login(credentials)` from `helpers.ts` to get a token for a specific user.
-- Every new endpoint needs tests here: happy path, validation errors, auth (`expectUnauthorized`), not-found, and the legacy path if it has one.
+- Every new endpoint needs tests here: happy path, validation errors, auth (`expectUnauthorized`), not-found.
 
 ## Environment variables
 

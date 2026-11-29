@@ -64,10 +64,12 @@ describe('POST /api/auth/login', () => {
     expect(body).toEqual({ error: 'Request body must be valid JSON' });
   });
 
-  it('is reachable through the legacy /functions/v1/login path', async () => {
-    const { status, body } = await api('/functions/v1/login', { method: 'POST', json: ADMIN });
-    expect(status).toBe(200);
-    expect(body.user).toEqual(ADMIN_SESSION);
+});
+
+describe('legacy /functions/v1 paths', () => {
+  it('are no longer served', async () => {
+    expect((await api('/functions/v1/login', { method: 'POST', json: ADMIN })).status).toBe(404);
+    expect((await api('/functions/v1/mobile-products')).status).toBe(404);
   });
 });
 

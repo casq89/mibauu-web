@@ -279,21 +279,6 @@ describe('/api/products', () => {
     expect(again.status).toBe(404);
   });
 
-  it('is reachable through the legacy /functions/v1/products path', async () => {
-    const created = await api('/functions/v1/products', {
-      method: 'POST',
-      token,
-      form: buildForm(productFields({ name: 'Legacy product' }), pngFile()),
-    });
-    expect(created.status).toBe(201);
-    const id = created.body.data[0].id;
-
-    const one = await api(`/functions/v1/products/${id}`, { token });
-    expect(one.body.data[0].name).toBe('Legacy product');
-
-    const deleted = await api(`/functions/v1/products/${id}`, { method: 'DELETE', token });
-    expect(deleted.status).toBe(200);
-  });
 });
 
 describe('GET /api/images/:name', () => {

@@ -173,9 +173,9 @@ describe('POST /api/mobile/orders', () => {
     expect(await stockOf(product.id)).toBe(10);
   });
 
-  it('is public and reachable through the legacy /functions/v1/mobile-orders path', async () => {
+  it('is public (no token needed)', async () => {
     const product = await createProduct();
-    const response = await api('/functions/v1/mobile-orders', {
+    const response = await api('/api/mobile/orders', {
       method: 'POST',
       json: { ...customer, items: [{ product_id: product.id, quantity: 1 }] },
     });

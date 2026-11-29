@@ -3,7 +3,7 @@
 Admin dashboard **and backend API** for **mibauu**, a pet products store. It manages orders placed from the mobile app, products, categories, offers, dashboard users, and the consents registered by the mobile app.
 
 - Production: **https://mibauu.com** (dashboard at `/login`, API under `/api`)
-- The mobile app (`mibauu-mobile`, Expo) consumes the public `/api/mobile/*` endpoints (legacy `/functions/v1/<name>` paths keep working through rewrites).
+- The mobile app (`mibauu-mobile`, Expo) consumes the public `/api/mobile/*` endpoints.
 
 ## Stack
 

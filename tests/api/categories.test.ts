@@ -181,14 +181,4 @@ describe('/api/categories', () => {
     expect(again.status).toBe(404);
   });
 
-  it('is reachable through the legacy /functions/v1/categories path', async () => {
-    const category = await createCategory({ name: 'Legacy' });
-
-    const list = await api('/functions/v1/categories', { token });
-    expect(list.status).toBe(200);
-    expect(list.body.data.some((c: { id: number }) => c.id === category.id)).toBe(true);
-
-    const one = await api(`/functions/v1/categories/${category.id}`, { token });
-    expect(one.body.data[0].id).toBe(category.id);
-  });
 });

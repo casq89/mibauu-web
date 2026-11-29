@@ -76,16 +76,6 @@ describe('GET /api/mobile/consents/:deviceId (public)', () => {
     expect(missing.body.data).toEqual([]);
   });
 
-  it('is reachable through the legacy /functions/v1/mobile-consents path', async () => {
-    const created = await api('/functions/v1/mobile-consents', {
-      method: 'POST',
-      json: { device_id: 'device-legacy', consent_options: options(false) },
-    });
-    expect(created.status).toBe(201);
-
-    const found = await api('/functions/v1/mobile-consents/device-legacy');
-    expect(found.body.data[0].device_id).toBe('device-legacy');
-  });
 });
 
 describe('/api/consents (admin)', () => {
@@ -111,8 +101,5 @@ describe('/api/consents (admin)', () => {
 
     const found = await api(`/api/consents/${id}`, { token });
     expect(found.body.data).toEqual([expect.objectContaining({ id, device_id: 'device-admin' })]);
-
-    const legacy = await api(`/functions/v1/consents/${id}`, { token });
-    expect(legacy.body.data[0].id).toBe(id);
   });
 });

@@ -151,10 +151,4 @@ describe('/api/offers', () => {
     expect(await imageStatus(offer.image)).toBe(404);
   });
 
-  it('is reachable through the legacy /functions/v1/offers path', async () => {
-    const offer = await createOffer({ name: 'Legacy offer' });
-    const one = await api(`/functions/v1/offers/${offer.id}`, { token });
-    expect(one.status).toBe(200);
-    expect(one.body.data[0].name).toBe('Legacy offer');
-  });
 });
