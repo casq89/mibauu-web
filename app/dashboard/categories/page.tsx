@@ -1,120 +1,123 @@
 'use client';
-import { Button } from '@/components/button';
-import { useCategoryStore } from '@/stores/categories';
+
 import React from 'react';
-import { CategoryBody } from './components/category-body';
 import { useGetCategories } from '@/services/categories/useGetCategories';
-import { usePutCategories } from '@/services/categories/usePutCategories';
-import { useDeleteCategory } from '@/services/categories/useDeleteCategory';
-import { CategoryModal } from './components/category-modal';
-import { TableSekeleton } from '@/components/table-skeleton';
-import { NoResults } from '@/components/no-results';
+import { useGetProducts } from '@/services/products/useGetProducts';
+import { CategoriesTable } from '../_components/categories/categories-table';
+import { CategoryFormDrawer } from '../_components/categories/category-form-drawer';
+import { CategoryRow, useCategoryFilters } from '../_components/categories/use-category-filters';
+import {
+  EmptyState,
+  ErrorState,
+  ListSkeleton,
+  NoMatchesState,
+  Pagination,
+} from '../_components/shared/states';
+import {
+  FilterSelect,
+  ResetFiltersButton,
+  SearchInput,
+  StatusSelect,
+  Toolbar,
+} from '../_components/shared/toolbar';
+import { PAGE_SIZE } from '../_components/shared/use-list-state';
+import { PageHeader, pluralize, PrimaryButton } from '../_components/shared/ui';
 
-export default function Page() {
-  const [isOpenModal, setIsOpenModal] = React.useState(false);
+/** null = closed, 'new' = create, otherwise the category being edited. */
+type DrawerState = null | 'new' | CategoryRow;
 
-  const {
-    data: categories = [],
-    isSuccess: isSuccessCategories,
-    isLoading: isLoadingCategories,
-  } = useGetCategories();
-  const { mutateAsync: updateCategory } = usePutCategories();
-  const { mutateAsync: deleteCategory } = useDeleteCategory();
+export default function CategoriesPage() {
+  const [drawer, setDrawer] = React.useState<DrawerState>(null);
+  const { data: categories = [], isLoading, isError, refetch, isRefetching } = useGetCategories();
+  const { data: products, isSuccess: hasProducts } = useGetProducts();
 
-  const loadCategories = useCategoryStore((state) => state.loadCategories);
-  const cleanCategory = useCategoryStore((state) => state.cleanCategory);
-
-  React.useEffect(() => {
-    if (isSuccessCategories && categories) {
-      loadCategories(categories);
+  const rows = React.useMemo<CategoryRow[]>(() => {
+    const counts = new Map<number, number>();
+    for (const product of products ?? []) {
+      if (product.category_id != null) {
+        counts.set(product.category_id, (counts.get(product.category_id) ?? 0) + 1);
+      }
     }
-  }, [isSuccessCategories, loadCategories, categories]);
+    return categories.map((category) => ({
+      ...category,
+      productCount: hasProducts ? (counts.get(category.id) ?? 0) : null,
+    }));
+  }, [categories, products, hasProducts]);
 
-  const categoriesList = useCategoryStore((state) => state.categories);
+  const list = useCategoryFilters(rows);
+  const closeDrawer = React.useCallback(() => setDrawer(null), []);
+  const createButton = <PrimaryButton label="Crear categoría" onClick={() => setDrawer('new')} />;
 
-  const showCategoryModal = () => {
-    setIsOpenModal(!isOpenModal);
+  const renderContent = () => {
+    if (isLoading) return <ListSkeleton />;
+    if (isError) {
+      return <ErrorState title="No se pudieron cargar las categorías" onRetry={refetch} isRetrying={isRefetching} />;
+    }
+    if (categories.length === 0) {
+      return (
+        <EmptyState
+          title="Aún no hay categorías"
+          description="Crea categorías para organizar los productos en la app."
+          action={createButton}
+        />
+      );
+    }
+    if (list.filteredCount === 0) return <NoMatchesState onReset={list.resetFilters} />;
+    return (
+      <>
+        <CategoriesTable categories={list.pageItems} onEdit={setDrawer} />
+        <Pagination
+          page={list.page}
+          pageCount={list.pageCount}
+          pageSize={PAGE_SIZE}
+          total={list.filteredCount}
+          onChange={list.setPage}
+        />
+      </>
+    );
   };
-
-  const showCategoryModalCreate = () => {
-    cleanCategory();
-    setIsOpenModal(!isOpenModal);
-  };
-
-  if (isLoadingCategories) return <TableSekeleton />;
 
   return (
-    <div className="p-3">
-      <div className="flex items-center mb-3">
-        <h1 className="text-primary mr-3">Categorías</h1>
-        <Button label="Crear categoría" onClick={showCategoryModalCreate} />
-      </div>
-      {!categoriesList.length ? (
-        <NoResults
-          message="No hay categorías"
-          description="Agrega una categoría para verla aquí"
-        />
-      ) : (
-        <div className="w-full overflow-hidden rounded-2xl border border-gray-200 shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50 sticky top-0 z-10">
-                <tr>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    ID
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Nombre
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Descripción
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Estado
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Eliminar
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Editar
-                  </th>
-                </tr>
-              </thead>
+    <div className="space-y-4 p-3 md:p-4">
+      <PageHeader
+        title="Categorías"
+        countLabel={!isLoading && !isError ? pluralize(categories.length, 'categoría', 'categorías') : null}
+        action={createButton}
+      />
 
-              <tbody className="divide-y divide-gray-200 bg-white">
-                {categoriesList.map((category) => (
-                  <CategoryBody
-                    key={category.id}
-                    category={category}
-                    updateCategory={updateCategory}
-                    deleteCategory={deleteCategory}
-                    showCategoryModal={showCategoryModal}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-      <CategoryModal isOpen={isOpenModal} onClose={showCategoryModal} />
+      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-surface shadow-sm">
+        {categories.length > 0 ? (
+          <Toolbar>
+            <SearchInput
+              label="Buscar categorías"
+              placeholder="Buscar por nombre o descripción"
+              value={list.filters.search}
+              onChange={(search) => list.updateFilters({ search })}
+            />
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center">
+              <StatusSelect value={list.filters.status} onChange={(status) => list.updateFilters({ status })} />
+              <FilterSelect
+                label="Ordenar por"
+                value={list.filters.sort}
+                onChange={(sort) => list.updateFilters({ sort: sort as 'name' | 'products_desc' })}
+              >
+                <option value="name">Orden: nombre</option>
+                <option value="products_desc">Más productos</option>
+              </FilterSelect>
+              {list.hasActiveFilters ? <ResetFiltersButton onClick={list.resetFilters} /> : null}
+            </div>
+          </Toolbar>
+        ) : null}
+        {renderContent()}
+      </section>
+
+      {drawer ? (
+        <CategoryFormDrawer
+          key={drawer === 'new' ? 'new' : drawer.id}
+          category={drawer === 'new' ? null : drawer}
+          onClose={closeDrawer}
+        />
+      ) : null}
     </div>
   );
 }

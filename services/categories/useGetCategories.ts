@@ -1,33 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { miBauuClient } from '../common/serviceBase';
-import { handleError } from '@/utils/requests';
 import { Category } from '@/types/categories';
 
-type Response = {
-  data: Category[];
-};
+export const CATEGORIES_QUERY_KEY = ['categories'];
 
 const getCategories = async () => {
-  try {
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.get<Response>(
-      '/functions/v1/categories',
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+  const response = await miBauuClient.get<{ data: Category[] }>('/categories');
+  return response.data.data;
 };
 
-export const useGetCategories = () => {
-  return useQuery({
-    queryKey: ['categories'],
+/** Errors are not swallowed: the screen shows an error state with a retry button. */
+export const useGetCategories = () =>
+  useQuery({
+    queryKey: CATEGORIES_QUERY_KEY,
     queryFn: getCategories,
   });
-};

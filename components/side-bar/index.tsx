@@ -1,123 +1,83 @@
 'use client';
 
-import { useAuth } from '@/hooks/use-auth';
 import React from 'react';
+import { usePathname } from 'next/navigation';
+import { useAuth } from '@/hooks/use-auth';
+import { isAdmin, useCurrentUser } from '@/hooks/use-current-user';
 import {
+  DocEditIcon,
   ExitIcon,
   OffersIcon,
-  OptionsIcon,
-  UserIcon,
-  DocEditIcon,
+  OrdersIcon,
+  PeopleIcon,
   StatsIcon,
+  UserIcon,
 } from '../side-icons';
 import { SideBarOption } from '../side-bar-option';
-import { SubMenuOptions } from '../submenu-options';
-import { usePathname } from 'next/navigation';
 
-type SidebarIconsProps = {
-  [key: string]: {
-    href: string;
-    component: React.ReactElement;
-    onClick?: (event: React.MouseEvent<HTMLAnchorElement, MouseEvent>) => void;
-    isAcordion?: boolean;
-    subMenuComponent?: React.ReactElement;
-  };
+type SideBarProps = {
+  /** Only used on small screens, where the sidebar is an off-canvas menu. */
+  isOpen?: boolean;
+  onClose?: () => void;
 };
 
-const ROUTES = [
-  '/dashboard',
-  '/dashboard/categories',
-  '/dashboard/offers',
-  '/dashboard/consents',
+type NavItem = {
+  title: string;
+  href: string;
+  icon: React.ReactElement;
+  adminOnly?: boolean;
+};
+
+const NAV_ITEMS: NavItem[] = [
+  { title: 'Pedidos', href: '/dashboard/orders', icon: <OrdersIcon /> },
+  { title: 'Productos', href: '/dashboard', icon: <StatsIcon /> },
+  { title: 'Categorías', href: '/dashboard/categories', icon: <DocEditIcon /> },
+  { title: 'Promociones', href: '/dashboard/offers', icon: <OffersIcon /> },
+  { title: 'Consentimientos', href: '/dashboard/consents', icon: <UserIcon /> },
+  { title: 'Usuarios', href: '/dashboard/users', icon: <PeopleIcon />, adminOnly: true },
 ];
 
-export const SideBar = () => {
-  const [isVisibleOptions, seIsVisibleOptions] = React.useState(false);
-  const [isActiveLink, setIsActiveLink] = React.useState(0);
-  const { logout, verifyToken } = useAuth();
+export const SideBar = ({ isOpen = false, onClose }: SideBarProps) => {
+  const { logout } = useAuth();
+  const user = useCurrentUser();
   const pathname = usePathname();
+  const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin(user));
 
-  const handleOptions = (
-    event: React.MouseEvent<HTMLAnchorElement, MouseEvent>
-  ) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsActiveLink(4);
-    seIsVisibleOptions(!isVisibleOptions);
-  };
-
-  const SIDE_BAR_ICONS: SidebarIconsProps = {
-    Productos: {
-      href: ROUTES[0],
-      component: <StatsIcon />,
-      onClick: () => setIsActiveLink(0),
-    },
-    Categorias: {
-      href: ROUTES[1],
-      component: <DocEditIcon />,
-      onClick: () => setIsActiveLink(1),
-    },
-    Promociones: {
-      href: ROUTES[2],
-      component: <OffersIcon />,
-      onClick: () => setIsActiveLink(2),
-    },
-    Consentimientos: {
-      href: ROUTES[3],
-      component: <UserIcon />,
-      onClick: () => setIsActiveLink(3),
-    },
-    Opciones: {
-      href: '',
-      onClick: handleOptions,
-      component: <OptionsIcon />,
-      isAcordion: true,
-      subMenuComponent: <SubMenuOptions isVisible={isVisibleOptions} />,
-    },
-    Salir: {
-      href: '/login',
-      component: <ExitIcon />,
-      onClick: logout,
-    },
-  };
-
-  React.useEffect(() => {
-    const handleVerifyToken = async () => {
-      await verifyToken();
-    };
-    handleVerifyToken();
-  }, [isActiveLink]);
-
-  React.useEffect(() => {
-    setIsActiveLink(ROUTES.indexOf(pathname));
-  }, []);
   return (
-    <aside
-      id="sidebar-multi-level-sidebar"
-      className="fixed top-30 left-0  z-9 w-64 h-screen transition-transform -translate-x-full sm:translate-x-0"
-      aria-label="Sidebar"
-    >
-      <div className="h-full px-3 py-4 overflow-y-auto">
-        <ul className="space-y-2 font-medium">
-          {Object.entries(SIDE_BAR_ICONS).map(
-            (
-              [key, { href, component, onClick, isAcordion, subMenuComponent }],
-              index
-            ) => (
+    <>
+      {isOpen ? (
+        <div className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={onClose} aria-hidden />
+      ) : null}
+      <aside
+        id="sidebar-multi-level-sidebar"
+        className={`fixed left-0 top-0 z-50 h-screen w-64 border-r border-gray-200 bg-surface transition-transform md:top-16 md:z-20 md:h-[calc(100vh-4rem)] md:translate-x-0 md:border-r-0 md:bg-transparent ${
+          isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+        aria-label="Menú principal"
+      >
+        <nav className="h-full overflow-y-auto px-3 py-4">
+          <ul className="space-y-1">
+            {items.map(({ title, href, icon }) => (
               <SideBarOption
-                key={key}
-                title={key}
+                key={href}
+                title={title}
                 href={href}
-                isActive={isActiveLink === index}
-                onClick={onClick}
-                isAcordion={isAcordion}
-                subMenuComponent={subMenuComponent}
-                component={component}
+                component={icon}
+                isActive={pathname === href}
               />
-            )
-          )}
-        </ul>
-      </div>
-    </aside>
+            ))}
+            <SideBarOption
+              title="Salir"
+              href="/login"
+              component={<ExitIcon />}
+              onClick={(event) => {
+                event.preventDefault();
+                logout();
+              }}
+            />
+          </ul>
+        </nav>
+      </aside>
+    </>
   );
 };

@@ -1,38 +1,31 @@
-import { useMutation } from '@tanstack/react-query';
-import { miBauuClient } from '../common/serviceBase';
-import { handleError } from '@/utils/requests';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { Offer, OfferDefaultState } from '@/types/Offers';
-import { generateFormOfferRequest } from '@/utils/offers';
+import { miBauuClient } from '../common/serviceBase';
+import { Offer, OfferFormValues } from '@/types/Offers';
+import { handleError } from '@/utils/requests';
+import { buildOfferFormData } from '@/utils/offers';
+import { OFFERS_QUERY_KEY } from './useGetOffers';
 
-type Response = {
-  data: Offer[];
+type PutOfferInput = {
+  id: number;
+  values: OfferFormValues;
+  successMessage?: string;
 };
 
-const putOffers = async ({ id, ...restOffer }: OfferDefaultState) => {
-  try {
-    const formData = generateFormOfferRequest({ id, ...restOffer });
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.put<Response>(
-      `/functions/v1/offers/${id}`,
-      formData,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Promoción añadida correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+const putOffer = async ({ id, values }: PutOfferInput) => {
+  const response = await miBauuClient.put<{ data: Offer[] }>(`/offers/${id}`, buildOfferFormData(values));
+  return response.data.data[0];
 };
 
 export const usePutOffers = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['put_offers'],
-    mutationFn: (offer: OfferDefaultState) => putOffers(offer),
+    mutationFn: putOffer,
+    onSuccess: (_offer, { successMessage }) => {
+      toast.success(successMessage ?? 'Promoción actualizada correctamente');
+      return queryClient.invalidateQueries({ queryKey: OFFERS_QUERY_KEY });
+    },
+    onError: (error) => handleError(error),
   });
 };

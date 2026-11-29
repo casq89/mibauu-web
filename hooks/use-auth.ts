@@ -2,11 +2,16 @@ import React from 'react';
 import { miBauuClient } from '@/services/common/serviceBase';
 import { loginDefaultState } from '@/utils/validation-schema';
 import { handleError } from '@/utils/requests';
-import { supabaseClient } from '@/services/common/supabaseClient';
 import { useRouter } from 'next/navigation';
 import { AxiosResponse } from 'axios';
+import { SessionUser } from '@/types/users';
 
-type LoginResponse = AxiosResponse<{ token: string; user: { email: string } }>;
+type LoginResponse = AxiosResponse<{ token: string; user: SessionUser }>;
+
+const clearSession = () => {
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+};
 
 export const useAuth = () => {
   const [isLoading, setIsLoading] = React.useState(false);
@@ -18,51 +23,54 @@ export const useAuth = () => {
       const response = await miBauuClient.post<
         typeof loginDefaultState,
         LoginResponse
-      >('/functions/v1/login', data);
+      >('/auth/login', data);
 
       if (response.data.token) {
         const { token, user } = response.data;
-        await localStorage.setItem('token', token);
-        await localStorage.setItem('user', JSON.stringify(user));
-        setIsLoading(false);
+        localStorage.setItem('token', token);
+        localStorage.setItem('user', JSON.stringify(user));
         return true;
       }
-      setIsLoading(false);
       return false;
     } catch (error) {
+      return handleError(error);
+    } finally {
       setIsLoading(false);
-      return handleError(error);
     }
   };
 
+  // Tokens are stateless JWTs: logging out only discards the local session.
   const logout = async () => {
-    try {
-      await supabaseClient.auth.signOut();
-      await localStorage.removeItem('token');
-      await localStorage.removeItem('user');
-      router.push('/login');
-      return true;
-    } catch (error) {
-      return handleError(error);
-    }
+    clearSession();
+    router.push('/login');
+    return true;
   };
 
-  const verifyToken = async () => {
+  /**
+   * Checks the stored token against the API and returns the current user (with its
+   * up-to-date role). Redirects to /login if the token is missing or no longer valid.
+   */
+  const verifyToken = async (): Promise<SessionUser | null> => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      router.push('/login');
+      return null;
+    }
+
     try {
       setIsLoading(true);
-      const token = (await localStorage.getItem('token')) || '';
-      const {
-        data: { user },
-        error,
-      } = await supabaseClient.auth.getUser(token);
+      const response = await miBauuClient.get<{ data: { user: SessionUser } }>('/auth/me', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      const { user } = response.data.data;
+      localStorage.setItem('user', JSON.stringify(user));
+      return user;
+    } catch {
+      clearSession();
+      router.push('/login');
+      return null;
+    } finally {
       setIsLoading(false);
-      if (error || !user) {
-        router.push('/login');
-        return false;
-      }
-      return true;
-    } catch (error) {
-      return handleError(error);
     }
   };
 

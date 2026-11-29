@@ -1,0 +1,220 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Language rule
+
+**All documentation, code, identifiers, comments, commit messages and file names must be written in English** — including this file and any new docs. (The user may talk to Claude in Spanish; that does not change this rule.) End-user-facing UI copy (labels, toasts, error messages shown in the app) currently stays in Spanish.
+
+## What this project is
+
+**mibauu-web** is the admin dashboard for **mibauu**, a pet products store, **and (since the migration) its backend API**. It manages orders placed from the mobile app, products, categories, offers/promotions, and lists the consents registered from the mobile app.
+
+There are three sibling repos at the same level (`../`):
+
+| Repo | Role |
+|---|---|
+| `mibauu-web` (this one) | Admin dashboard + backend API (Next.js) |
+| `mibauu-backend` | Legacy backend functions (Deno). **Replaced by `app/api` in this repo** |
+| `mibauu-mobile` | Expo/React Native app that consumes the public mobile endpoints |
+
+## Migration plan (ongoing goal)
+
+The goal is to run everything on a **self-managed VPS** with no third-party backend platform:
+
+1. **Self-hosted PostgreSQL** on the VPS. — ✅ local Docker DB done
+2. **Image storage on the VPS disk** (no separate CMS: decided, images are only uploaded through product/offer forms). — ✅ local-disk driver; static assets (logo, favicon, fallback) live in `public/`
+3. **This Next.js app also acts as the backend** (Route Handlers under `app/api/**`), which **removes the `mibauu-backend` repo**. — ✅ all endpoints ported and tested
+4. **Own auth**. — ✅ done (`admin_user` table + JWT, roles `admin`/`staff`, user management screen). Password reset / account self-service by email is **not** built yet (no mail server).
+5. **Frontend talks only to `/api`**. — ✅ done; the old platform SDK and env vars were removed
+
+Still pending: the mobile app changes listed in "Pending work in the mobile app" below, migrate legacy images (or re-upload them), deploy to the VPS (with `UPLOADS_DIR` on a persistent volume, backed up together with the DB).
+
+The migration is done **step by step, guided by the user**. Do not jump ahead or make changes beyond what is asked at each step.
+
+### Migration constraints
+- **Do not break the mobile app**: it calls `${EXPO_PUBLIC_BFF_URL}/functions/v1/<function>` (`../mibauu-mobile/services/common/serviceBase.ts`). The legacy paths are kept working through rewrites in `next.config.ts`, so the mobile app only has to change its base URL.
+- Keep the response contract: success → `{ data: ... }`, error → `{ error: string }` (the frontend reads `error.response.data.error` in `utils/requests.ts`). Exception kept from legacy: login returns `{ token, user }` unwrapped.
+- Single-record endpoints (`GET/PUT /x/:id`, `POST /x`) return **arrays** (legacy behavior); a missing id on `GET` returns `{ data: [] }`.
+- Legacy image files live in the old hosted storage and are **not migrated yet**: the dashboard shows the fallback image (`public/fallback.webp`) for missing ones. When migrating, rewrite `products.imagen_url` / `offer.image`. Storage ignores URLs it does not own when deleting.
+- `next/image` only allows remote URLs listed in `next.config.ts` `images.remotePatterns` (currently `${APP_URL}/api/images/**`); add the CMS host there when it exists.
+
+### Pending work in the mobile app (`../mibauu-mobile`)
+
+The mobile app is **out of scope for now**; this backend is ready for it. When the user starts on it, take this into account:
+
+1. **Base URL**: point `EXPO_PUBLIC_BFF_URL` to this app. Every legacy `/functions/v1/<function>` path keeps working through the rewrites.
+2. **Checkout must create an order**: today the cart's "checkout" (`app/(tabs)/cart/index.tsx`) does not call the backend. It must `POST mobile-orders` (`/api/mobile/orders`) with `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }`:
+   - The app needs a form for the customer data (there are no customer accounts; use the same `device_id` the app already sends for consents).
+   - Handle the errors: **409** `Not enough stock for "<name>" (available: n)` (stock changed since the cart was filled: refresh the product and let the user adjust) and **400** `Product id: n is not available` (product disabled/deleted: remove it from the cart). Nothing is created on either error.
+   - The response is the created order (`status: 'pending'`, prices and total as charged); show it as the confirmation and clear the cart.
+   - Prices are computed by the server (promotion discount applied); the app must not send prices.
+3. **Stop subtracting stock directly**: the app must not call `PUT mobile-products/:id { stock }` anymore (orders already subtract it, so calling both would subtract twice). Remove that endpoint (`app/api/mobile/products/[id]` PUT, service and tests) once the app no longer uses it.
+4. **"My orders" and cancelling from the app are not built** (no endpoints yet). Before building them, decide with the user **how the app proves it owns an order**: `device_id` alone is guessable and should not be enough to cancel. Options: return a random per-order token when the order is created and require it, or introduce customer accounts. Also decide whether the app may cancel in any active status or only while `pending`. Cancelling must go through `ordersService.updateStatus(id, 'cancelled')` so the stock is given back and the final-status rules apply.
+5. **Category images**: `mobile-categories` now returns `image` (absolute URL). The app does not use it yet (the "Explorar categorías" banner uses a bundled image); show them where categories are listed.
+6. **Offer banner**: the app shows only the first active offer (lowest id), full width, 200px high, with its name and description over the bottom-left of the image. Offer images are 16:9 (e.g. 1600×900) with that corner left clear.
+
+## Stack
+
+- **Next.js 15.4 (App Router)** + **React 19** + **TypeScript** (strict, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`)
+- Frontend: **Tailwind CSS v4**, **TanStack React Query v5**, **Axios**, **Formik + Yup**, **react-toastify**, **react-confirm-alert**
+- Backend: **pg** (node-postgres, raw SQL), **zod** v4 (validation), **jose** (JWT HS256), Node `crypto.scrypt` (password hashing), `server-only`
+- Tests: **Vitest** (HTTP integration tests)
+- Package manager: **yarn** (`yarn.lock`)
+
+## Commands
+
+```bash
+docker compose up -d            # start Postgres (required by the API and the tests)
+yarn dev                        # next dev --turbopack (uses .env.local)
+yarn build
+yarn start
+yarn lint                       # next lint over app, components, server, tests, scripts
+yarn typecheck                  # tsc --noEmit
+yarn test:api                   # API integration tests (see "Testing")
+yarn admin:create <email> <pw>  # create an admin, or make an account an enabled admin and reset its password
+yarn snapshot:save              # save the local DB + uploaded images to ../mibauu-backup (SNAPSHOT_DIR)
+yarn snapshot:restore           # put them back (deleting records also deletes their image files)
+```
+
+## Structure
+
+```
+app/
+  api/                       # Backend route handlers (thin: parse -> service -> respond)
+    auth/login, auth/me
+    users, users/[id]        # admin only
+    orders, orders/[id]      # list / detail / status change
+    products, products/[id]
+    categories, categories/[id]
+    offers, offers/[id]
+    consents, consents/[id]
+    mobile/products, mobile/products/[id]      # public
+    mobile/categories, mobile/categories/[id]  # public
+    mobile/offers                              # public
+    mobile/consents, mobile/consents/[deviceId] # public
+    mobile/orders                              # public: the app places an order
+    images/[name]            # serves images from the local storage driver
+  layout.tsx, page.tsx, login/page.tsx
+  dashboard/                 # 'use client' admin UI (products, categories, offers, consents)
+server/                      # Backend code (never imported by client components)
+  config/env.ts              # zod-validated env, read lazily via getEnv()
+  db/pool.ts                 # pg Pool singleton + query(); INT8/NUMERIC parsed to numbers
+  db/sql.ts                  # buildSetClause() for partial UPDATEs (whitelisted columns)
+                             # (pool.ts also has withTransaction(tx => ...) for multi-statement work)
+  http/                      # handle()/handleAuthed() wrappers, HttpError helpers,
+                             # ok/created/fail responses, validate/readJson/readFormData, parseId
+  auth/                      # password.ts (scrypt), jwt.ts (sign/verify access tokens)
+  storage/                   # ImageStorage interface, local-disk driver, image validation
+  modules/<resource>/        # <resource>.schemas.ts (zod), .repository.ts (SQL), .service.ts (rules)
+components/, hooks/, services/, stores/, types/, utils/, constants/, theme/   # frontend
+db/init/                     # SQL run by the Postgres container on first start
+scripts/create-admin.ts      # CLI (run with tsx)
+tests/api/                   # Vitest integration tests + global setup
+```
+
+Import alias: `@/*` → repo root.
+
+## Backend conventions
+
+- **Layers**: route handler → service → repository. Handlers only parse/validate input and shape the response; business rules (existence checks, image lifecycle, stock) live in services; SQL lives in repositories. Keep this split when adding endpoints.
+- **Every handler is wrapped** in `handle()` (public) or `handleAuthed()` (requires `Authorization: Bearer <jwt>`; gives `ctx.user`). Throw `HttpError` (`badRequest`, `notFound`, ...) instead of building error responses. Postgres client errors are mapped (FK `23503`→400, unique `23505`→409, check `23514`→400, `22P02`→400); anything else → 500 `Internal server error` and is logged.
+- **Validation** with zod via `validate(schema, input)`; the error message is `"<field>: <issue>"`. Multipart fields go through helpers in `server/http/form-schemas.ts` (`"true"` → true, `""` → null for optional ids).
+- **SQL**: parameterized queries only. Column names in dynamic UPDATEs come from a whitelist (`buildSetClause`), never from input.
+- **Next 15 route params are async**: `const { id } = await params;` then `parseId(id, 'product')`.
+- **Server modules import `server-only`**, except `server/auth/password.ts`, which is reused by scripts and the test setup.
+- **Images**: max 2MB, JPEG/PNG/WebP, type detected from magic bytes (not the client-declared MIME). Stored as `<uuid>.<ext>`. **The DB stores only the key** (`products.imagen_url` / `category.image` / `offer.image` = `<uuid>.<ext>`); services convert it to an absolute URL (`${APP_URL}/api/images/<key>`, needed by the mobile app) with `toPublicImageUrl` before responding, so changing the domain never breaks images. Values that are already absolute URLs (legacy data) are returned unchanged and never deleted from disk. On update/delete the old file is removed best-effort (`removeImageQuietly`); if a DB write fails, the newly uploaded file is removed. Another backend (e.g. S3-compatible) would implement `server/storage/types.ts#ImageStorage`.
+- **Auth**: dashboard users live in `admin_user`; passwords stored as `scrypt$N$r$p$salt$hash`; login returns the same message for unknown email / wrong password / disabled user. Tokens: HS256, issuer `mibauu`, audience `mibauu-admin`, expiry `JWT_EXPIRES_IN`, claim `ver` = `admin_user.token_version`.
+- **Sessions are checked against the DB on every request** (`server/auth/session.ts#resolveSession`, used by `handleAuthed`): the user must exist, be enabled and have the same `token_version` as the token. So disabling or deleting a user, or changing its password (which bumps `token_version`), revokes its sessions immediately. `ctx.user` is a `CurrentUser` (`id`, `email`, `name`, `role`).
+- **Roles**: `admin` (created/promoted only with `yarn admin:create`) can do everything, including user management; `staff` (created from the dashboard) can do everything else. Admin-only routes use `handleAdmin()` (403 `Only administrators can do this`). User rules (`users.service.ts`): new users are always `staff` (a client-sent role is ignored); admin accounts cannot be disabled or deleted and only their owner can edit them; nobody can disable or delete their own account; emails are unique (409 `Email is already in use`).
+- **Orders** (`orders.service.ts`, everything in one transaction with the products locked `FOR UPDATE` in id order): creating an order subtracts the stock of all its products; if any product is missing/disabled (400) or short on stock (409 `Not enough stock for "<name>" (available: n)`), nothing is created. Repeated products are merged into one line. Each item copies the product name, `original_price` and `unit_price` (promotion discount applied, same rule as `finalPrice()`), so later product edits/deletions do not change past orders. Statuses: `pending` → `confirmed` → `shipped` → `delivered`, plus `cancelled`; active statuses can move freely, `delivered` and `cancelled` are final (400), and cancelling gives the stock back. Orders are never deleted. Staff users can manage orders.
+
+## Frontend conventions
+
+- **The whole dashboard is client-side** (`'use client'`).
+- **Light / dark theme**: `dark` class on `<html>` (Tailwind `@custom-variant dark` in `app/globals.css`). An inline script in `app/layout.tsx` (`THEME_INIT_SCRIPT`) applies the saved choice (`localStorage.theme`) or the system preference before the first paint; `hooks/use-theme.ts` + `components/theme-toggle` (header and login) switch it. **Colors are theme-aware tokens, never hardcoded**: `bg-canvas` (page), `bg-surface` (cards, tables, drawers, inputs), `gray-50…900` as roles (remapped in dark: 50 subtle bg, 200 borders, 500 muted text, 900 main text), `primary` (pink, backgrounds/highlights) with `text-on-primary`, `secondary` (brown, lighter in dark) for links/focus/main action with `text-on-secondary`; status colors (red/green/amber/blue/violet 50/200/600-800) are remapped too. Do not use `bg-white` for surfaces or pink (`text-primary`) for text on light backgrounds (low contrast); `white` is only for content over colored/photo backgrounds. Use `dark:` only for the rare case a token cannot express. react-confirm-alert and react-toastify follow the theme (CSS overrides / `theme` prop).
+- **API client** (`services/common/serviceBase.ts`): `miBauuClient` has `baseURL: '/api'` (same origin, so paths look like `/products/${id}`), adds `Authorization: Bearer <token>` from `localStorage` automatically and, on a 401 from a non-`/auth/` endpoint, clears the session and redirects to `/login`.
+- **Auth** (`hooks/use-auth.ts`): login stores `token` and `user` in `localStorage`; `verifyToken` calls `GET /api/auth/me` and on failure clears the session and redirects to `/login`; logout only clears the local session (stateless JWT).
+- **Services** (`services/<resource>/`, one hook per file): query/mutation functions **throw** on error. Queries export a `<RESOURCE>_QUERY_KEY` and expose `isError`/`refetch` for the error state. Mutations show the error toast in `onError` (`handleError`), a success toast and **invalidate the affected queries** in `onSuccess` (category changes also invalidate products, which show the category name). Callers use `mutate(input, { onSuccess })` to close forms.
+- **State**: server data lives only in React Query (no Zustand / no copies). Local UI state (filters, open drawer) is component state.
+- **List screens** (products `app/dashboard/page.tsx`, `categories/page.tsx`, `offers/page.tsx`, `consents/page.tsx`) share one structure: `PageHeader` + a white panel with a toolbar (search, filters, sort) + table on `md+` / cards on mobile + `Pagination`; loading/error/empty/no-matches states; quick enable toggle per row (optimistic via the mutation `variables`); create/edit in a right-side `FormDrawer`. Consents is read-only (no drawer/toggles): it shows an acceptance summary per option and filters by option accepted/rejected. The drawer is mounted only while open with a `key`, so its form always starts fresh.
+- **Orders screen** (`app/dashboard/orders/page.tsx`): read-mostly list (no create button) refetched every minute; the drawer (`order-drawer.tsx`, built on `FormDrawer` with `deleteLabel="Cancelar pedido"`/`closeLabel="Cerrar"`) shows customer + items and changes the status; cancelling and marking as delivered ask for confirmation because they are final. Status labels/helpers live in `utils/orders.ts`.
+- **Navigation & roles**: the dashboard layout verifies the session once (`verifyToken` → `GET /api/auth/me`) and exposes the user through `hooks/use-current-user.tsx` (`useCurrentUser`, `useSetCurrentUser`, `isAdmin`). The sidebar (`components/side-bar`) lists `NAV_ITEMS`; `adminOnly` items (Usuarios) are hidden for staff, and admin-only pages also render a "no access" state for direct navigation (the API enforces it with 403 anyway). There is no "Opciones" menu: password change / account deletion by email are not built yet.
+- **Dashboard components** live in `app/dashboard/_components/` (private folder, not routes):
+  - `shared/`: `ui.tsx` (Badge, IconButton, RowActions, Thumbnail, PrimaryButton, PageHeader, pluralize), `states.tsx` (EmptyState, ErrorState, NoMatchesState, ListSkeleton, Pagination), `toolbar.tsx` (Toolbar, SearchInput, FilterSelect, StatusSelect, ResetFiltersButton), `form.tsx` (Field, SwitchRow, inputClass, visibleError), `form-drawer.tsx` (Escape/overlay close, unsaved-changes confirmation, scroll lock, footer with delete/cancel/submit), `use-list-state.ts` (client-side filters + pagination, `PAGE_SIZE` 10; pass a module-level `filterAndSort` so it stays memoized).
+  - `orders/`: `use-order-filters.ts`, `orders-table.tsx`, `order-drawer.tsx`, `order-status-badge.tsx`.
+  - `products/`, `categories/`, `offers/`, `users/`: `use-<x>-filters.ts`, `<x>-table.tsx`, `<x>-form-drawer.tsx`; `consents/`: `use-consent-filters.ts` (+ `summarizeOptions`), `consents-table.tsx` (+ `ConsentSummary`).
+- **Forms**: Formik + Yup. Per resource, `utils/<resource>.ts` holds the form values type mapping (`emptyXForm`, `xToFormValues`), the Yup schema and the request body builder (`buildProductFormData`, `buildOfferFormData`, `buildCategoryFormData`, all multipart; categories send only the given fields because their PUT is partial). Images are required on create and only sent when a new file was chosen; product `code` only on edit. `utils/validation-schema.ts` only has the login schema.
+- **Domain rules in the UI**: product `disccount` is a **percentage (0-100)** only applied when `promotion` is true (`finalPrice()`); low stock is `<= LOW_STOCK_THRESHOLD` (5). Prices are shown with `formatPrice()` (COP), dates with `formatDateTime()`. Deleting a category warns how many products will be left without category. The mobile app shows **only the first active offer** (lowest id) as its banner.
+- **Shared UI components**: `components/image-uploader` (click/drag & drop, preview, validation via `utils/images.ts`; `shape="wide"` for 16:9 offer banners, square otherwise), `components/toggle-switch` (accessible `role="switch"`, pass `label`). The dashboard layout is responsive: below `md` the sidebar is an off-canvas menu.
+- ESLint: `no-console` only allows `debug`, `error`, `warn`.
+
+## API endpoints
+
+New path → legacy path (rewritten in `next.config.ts`, CORS `*` on both).
+
+| New path | Legacy | Methods | Auth | Notes |
+|---|---|---|---|---|
+| `/api/auth/login` | `login` | POST | no | `{ email, password }` → `{ token, user: { email } }` |
+| `/api/auth/me` | — | GET | yes | `{ data: { user: { id, email, name, role } } }`; used by the dashboard to verify the session and read the role. Login's `user` has the same shape |
+| `/api/users[/:id]` | — | GET, POST, PUT, DELETE | **admin** | JSON. POST `{ email, password (≥ 8), name?, enable? }`; PUT is partial, `password: ''` keeps it; responses never include `password_hash`/`token_version` |
+| `/api/orders[/:id]` | — | GET, PUT | yes | newest first, each with `items`; PUT `{ status }` only (see Orders rules) |
+| `/api/products[/:id]` | `products` | GET, POST, PUT, DELETE | yes | multipart; `code` from sequence on create; image required on create |
+| `/api/categories[/:id]` | `categories` | GET, POST, PUT, DELETE | yes | multipart; image required on create; PUT is partial (only the fields sent, image optional); deleting sets products' `category_id` to NULL and removes the image |
+| `/api/offers[/:id]` | `offers` | GET, POST, PUT, DELETE | yes | multipart; image required on create (16:9 banner: the mobile app shows it full width with the name/description over the bottom-left) |
+| `/api/consents[/:id]` | `consents` | GET | yes | |
+| `/api/mobile/products[/:id]` | `mobile-products` | GET, PUT | no | GET: `enable` and `stock > 0`, filters `?promotion=true\|false&category_id=n`; PUT `{ stock: n }` atomically subtracts n (400 if not enough); legacy: orders now handle stock, retire it once the app places orders through `/mobile/orders` |
+| `/api/mobile/categories[/:id]` | `mobile-categories` | GET | no | enabled only |
+| `/api/mobile/offers` | `mobile-offer` | GET | no | enabled only |
+| `/api/mobile/consents` | `mobile-consents` | POST | no | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }` |
+| `/api/mobile/orders` | `mobile-orders` | POST | no | JSON `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }` → 201 with the created order (status `pending`) |
+| `/api/mobile/consents/:deviceId` | `mobile-consents/:id` | GET | no | |
+| `/api/images/:name` | — | GET | no | serves stored images (immutable cache) |
+
+Behavior changes vs. legacy (intentional): explicit auth in code (legacy relied on the platform's JWT check); input validation (legacy accepted anything); 404 for unknown ids on PUT/DELETE (legacy 400); stock can no longer go negative; consent POST only accepts `device_id` + `consent_options`.
+
+## Database
+
+The original hosted database is **not accessible**, so the schema was rebuilt from the legacy backend code.
+
+- `docker-compose.yml` → `db` service, `postgres:17-alpine` (same major as the original), port `5432`, volume `db-data`, **ICU `es` collation** (Alpine's default collation sorts by byte value).
+- `db/init/001_schema.sql` → tables `category`, `products`, `offer`, `consent`, `admin_user`, `orders`, `order_item`; sequence `product_code` (starts at 1000, default of `products.code`) and `get_next_product_code()`.
+- `db/init/002_seed.sql` → development sample data (no admin user: create one with `yarn admin:create`).
+- Init scripts **only run when the volume is empty**. Rebuild from scratch: `docker compose down -v && docker compose up -d`. Schema changes after that are applied manually (no migration tool chosen yet) — keep `001_schema.sql` as the source of truth **and** add an idempotent script to `db/migrations/` (dated name) for existing databases, e.g. `docker compose exec -T db psql -U mibauu -d mibauu < db/migrations/2026-11-28_admin_user_roles.sql`.
+- Column names keep the legacy typos `disccount` and `imagen_url` (API contract).
+- `pg` returns INT8/NUMERIC as strings by default; `server/db/pool.ts` parses them to numbers.
+
+```bash
+docker compose exec db psql -U mibauu -d mibauu
+```
+
+### Data model
+- **products**: `id`, `code` (unique), `name`, `description`, `price` NUMERIC(12,2), `stock` (≥ 0), `category_id` (FK → `category.id`, ON UPDATE CASCADE, ON DELETE SET NULL), `promotion`, `disccount`, `imagen_url` (image key), `enable`, `created_at`
+- **category**: `id`, `name`, `description`, `image` (image key), `enable`, `created_at`
+- **offer**: `id`, `name`, `description`, `image` (image key), `price`, `enable`, `created_at`
+- **consent**: `id`, `device_id` (unique), `consent_options` JSONB, `created_at`, `updated_at`
+- **orders**: `id`, `device_id`, `first_name`, `last_name`, `email`, `phone`, `address`, `city`, `notes`, `status`, `total`, `created_at`, `updated_at`
+- **order_item**: `id`, `order_id` (FK, ON DELETE CASCADE), `product_id` (FK → products, ON DELETE SET NULL), `product_name`, `original_price`, `unit_price`, `quantity`, `subtotal`
+- **admin_user**: `id`, `email` (unique, lowercase), `name`, `password_hash`, `role` (`admin`|`staff`), `enable`, `token_version`, `created_at`, `updated_at`
+
+## Testing
+
+`yarn test:api` runs HTTP integration tests (`tests/api/*.test.ts`) against a real server and database:
+
+- `tests/api/global-setup.ts` creates the **`mibauu_test`** database if missing, rebuilds its schema, creates the test users, and starts its own `next dev` on port **3100** with `NEXT_DIST_DIR=.next-test` (so it can run next to your own `yarn dev`) and `UPLOADS_DIR=./storage/test-uploads`.
+- Requires `docker compose up -d`. Override with `TEST_DATABASE_URL`, or set `API_BASE_URL` to run against an already-running server.
+- The test schema is **rebuilt from `001_schema.sql` on every run** (`DROP SCHEMA public CASCADE`), so schema changes need no manual step there. Test users: `ADMIN` (admin), `STAFF` (staff), `DISABLED_ADMIN` (disabled); use `login(credentials)` from `helpers.ts` to get a token for a specific user.
+- Every new endpoint needs tests here: happy path, validation errors, auth (`expectUnauthorized`), not-found, and the legacy path if it has one.
+
+## Environment variables
+
+`.env.local` (gitignored, used by `yarn dev`); template in `.env.example`:
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string |
+| `JWT_SECRET` | ≥ 32 chars, signs admin tokens |
+| `JWT_EXPIRES_IN` | token lifetime (default `8h`) |
+| `APP_URL` | public base URL, used for absolute image URLs |
+| `UPLOADS_DIR` | local image storage directory (default `./storage/uploads`, gitignored) |
+| `POSTGRES_USER/PASSWORD/DB/PORT` | Docker Compose DB settings (have defaults) |

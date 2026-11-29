@@ -1,36 +1,28 @@
-import { useMutation } from '@tanstack/react-query';
-import { miBauuClient } from '../common/serviceBase';
-import { handleError } from '@/utils/requests';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { Category } from '@/types/categories';
+import { miBauuClient } from '../common/serviceBase';
+import { Category, CategoryFormValues } from '@/types/categories';
+import { handleError } from '@/utils/requests';
+import { buildCategoryFormData } from '@/utils/categories';
+import { CATEGORIES_QUERY_KEY } from './useGetCategories';
 
-type Response = {
-  data: Category[];
-};
-
-const postCategories = async (category: Category) => {
-  try {
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.post<Response>(
-      `/functions/v1/categories`,
-      category,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Categoría añadida correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+const postCategory = async (values: CategoryFormValues) => {
+  const response = await miBauuClient.post<{ data: Category[] }>(
+    '/categories',
+    buildCategoryFormData(values)
+  );
+  return response.data.data[0];
 };
 
 export const usePostCategories = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['post_categories'],
-    mutationFn: (category: Category) => postCategories(category),
+    mutationFn: postCategory,
+    onSuccess: () => {
+      toast.success('Categoría creada correctamente');
+      return queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+    },
+    onError: (error) => handleError(error),
   });
 };

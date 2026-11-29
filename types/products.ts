@@ -1,5 +1,3 @@
-import { SelectOptions } from './global';
-
 export type Product = {
   id: number;
   code: number;
@@ -7,32 +5,25 @@ export type Product = {
   description: string;
   price: number;
   stock: number;
-  category_id: string;
+  category_id: number | null;
   promotion: boolean;
+  /** Discount percentage (0-100), applied when `promotion` is true. */
   disccount: number;
-  imagen_url: string;
-  category?: {
-    name: string;
-  };
+  imagen_url: string | null;
+  category?: { name: string } | null;
   enable: boolean;
 };
 
-export type CardProductProps = Omit<Product, 'name'> & {
-  productName: string;
-  categories?: SelectOptions[] ;
-};
-
-export type ProductDefaultState = {
-  id: number;
-  image: string;
-  code: number;
-  productName: string;
+/** Create/edit form values. Number inputs hold '' while empty. */
+export type ProductFormValues = {
+  name: string;
   description: string;
-  price: number;
-  stock: number;
-  promotion: boolean;
-  disccount: number;
-  enable: boolean;
-  imagen_url: string;
   category_id: string;
+  price: number | '';
+  stock: number | '';
+  code: number | '';
+  promotion: boolean;
+  disccount: number | '';
+  enable: boolean;
+  image: File | null;
 };

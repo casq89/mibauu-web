@@ -1,44 +1,109 @@
 @import "tailwindcss";
 
+/*
+ * Theme: light by default, dark when <html> has the `dark` class (set before paint by the
+ * inline script in app/layout.tsx and toggled by components/theme-toggle).
+ *
+ * Use these colors in components:
+ * - bg-canvas: page background. bg-surface: cards, tables, drawers, inputs.
+ * - gray-50 … gray-900 work as roles and are remapped in dark mode (50 = subtle surface,
+ *   200 = borders, 500 = muted text, 900 = main text), so `text-gray-900` is always the
+ *   strongest text. `white` is NOT remapped: use it only on top of colored backgrounds.
+ * - primary (pink) for highlights/backgrounds, `text-on-primary` on top of it.
+ * - secondary (brown, lighter in dark mode) for links, focus and the main action,
+ *   `text-on-secondary` on top of it.
+ * - red/green/amber/blue/violet 50/200 (backgrounds, rings) and 600/700/800 (text) are
+ *   remapped too, so status badges and error states keep their contrast.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --foreground-rgb: 0, 0, 0;
-  --background-start-rgb: 214, 219, 220;
-  --background-end-rgb: 255, 255, 255;
+  color-scheme: light;
+  --canvas: #f7f4f3;
+  --surface: #ffffff;
+  --secondary: #73493f;
+  --on-secondary: #ffffff;
 }
 
+.dark {
+  color-scheme: dark;
+  /* Warm, plum-tinted dark neutrals (not pure black): easier on the eyes and they match the
+     pink/brown brand. Surfaces are a step lighter than the page so panels stand out. */
+  --canvas: #141114;
+  --surface: #1c181b;
+  --secondary: #e3ae9f;
+  --on-secondary: #2b1a15;
+
+  --color-gray-50: #221d21;
+  --color-gray-100: #2a2429;
+  --color-gray-200: #372f35;
+  --color-gray-300: #4a4148;
+  --color-gray-400: #82777e;
+  --color-gray-500: #a3989e;
+  --color-gray-600: #b9afb4;
+  --color-gray-700: #cfc6cb;
+  --color-gray-800: #e2dbdf;
+  --color-gray-900: #f2edf0;
+
+  --color-red-50: #3b1d20;
+  --color-red-200: #6e2b31;
+  --color-red-600: #f28b8b;
+  --color-red-700: #f6a5a5;
+  --color-green-50: #16301f;
+  --color-green-200: #245236;
+  --color-green-700: #86e0a5;
+  --color-amber-50: #3a2a12;
+  --color-amber-200: #6b4c1a;
+  --color-amber-800: #f5c76a;
+  --color-blue-50: #172540;
+  --color-blue-200: #27406b;
+  --color-blue-700: #9cbcf5;
+  --color-violet-50: #2a1f45;
+  --color-violet-200: #47357a;
+  --color-violet-700: #c4b1f7;
+}
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --color-primary: #F2C4D5;
-  --color-secondary: #73493F;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-primary: #f2c4d5;
+  --color-on-primary: #5c3a32;
+  --color-secondary: var(--secondary);
+  --color-on-secondary: var(--on-secondary);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--canvas);
+  color: var(--color-gray-900);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* react-confirm-alert (its own stylesheet is light-only). */
+.react-confirm-alert-body {
+  text-align: center;
+  background: var(--surface);
+  color: var(--color-gray-600);
 }
 
 .react-confirm-alert-button-group {
   justify-content: center;
 }
 
-.react-confirm-alert-body {
-  text-align: center;
+.dark .react-confirm-alert-body {
+  box-shadow: 0 20px 75px rgba(0, 0, 0, 0.6);
+}
+
+.dark .react-confirm-alert-button-group > button {
+  background: var(--color-gray-300);
+  color: var(--color-gray-900);
 }
 
 .overlay-custom-class-name {
-  background: rgba(0,0,0,0.5);
+  background: rgba(0, 0, 0, 0.5);
 }
 
+.dark .overlay-custom-class-name {
+  background: rgba(0, 0, 0, 0.7);
+}

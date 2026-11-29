@@ -2,20 +2,16 @@ export type Offer = {
   id: number;
   name: string;
   description: string;
-  image: string;
+  image: string | null;
   price: number;
   enable: boolean;
 };
 
-export type OfferDefaultState = {
-  id: number;
-  image: string;
-  offerName: string;
+/** Create/edit form values. Number inputs hold '' while empty. */
+export type OfferFormValues = {
+  name: string;
   description: string;
-  price: number;
+  price: number | '';
   enable: boolean;
-};
-
-export type CardOfferProps = Omit<Offer, 'name'> & {
-  offerName: string;
+  image: File | null;
 };

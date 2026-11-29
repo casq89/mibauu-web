@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: mibauu-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mibauu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mibauu_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-mibauu}
+      # ICU Spanish collation: case-insensitive-like ordering and correct "ñ" placement.
+      # (Alpine's default libc collation sorts by byte value: "Z" before "a".)
+      POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=es
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Scripts run in alphabetical order, only when the volume is empty.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

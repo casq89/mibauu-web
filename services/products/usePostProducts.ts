@@ -1,40 +1,28 @@
-import { useMutation } from '@tanstack/react-query';
-import { miBauuClient } from '../common/serviceBase';
-import { Product } from '@/types/products';
-import { handleError } from '@/utils/requests';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { createProductDefaultState } from '@/utils/validation-schema';
-import { generateFormRequest } from '@/utils/products';
+import { miBauuClient } from '../common/serviceBase';
+import { Product, ProductFormValues } from '@/types/products';
+import { handleError } from '@/utils/requests';
+import { buildProductFormData } from '@/utils/products';
+import { PRODUCTS_QUERY_KEY } from './useGetProducts';
 
-type Response = {
-  data: Product[];
-};
-
-const postProducts = async (product: typeof createProductDefaultState) => {
-  try {
-    const formData = generateFormRequest(product);
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.post<Response>(
-      `/functions/v1/products`,
-      formData,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Producto añadido correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+const postProduct = async (values: ProductFormValues) => {
+  const response = await miBauuClient.post<{ data: Product[] }>(
+    '/products',
+    buildProductFormData(values, false)
+  );
+  return response.data.data[0];
 };
 
 export const usePostProducts = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['post_products'],
-    mutationFn: (product: typeof createProductDefaultState) =>
-      postProducts(product),
+    mutationFn: postProduct,
+    onSuccess: () => {
+      toast.success('Producto creado correctamente');
+      return queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
+    },
+    onError: (error) => handleError(error),
   });
 };

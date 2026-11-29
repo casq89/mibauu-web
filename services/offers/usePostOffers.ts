@@ -1,39 +1,25 @@
-import { useMutation } from '@tanstack/react-query';
-import { miBauuClient } from '../common/serviceBase';
-import { handleError } from '@/utils/requests';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { createOfferDefatulState } from '@/utils/validation-schema';
-import { Offer } from '@/types/Offers';
-import { generateFormOfferRequest } from '@/utils/offers';
+import { miBauuClient } from '../common/serviceBase';
+import { Offer, OfferFormValues } from '@/types/Offers';
+import { handleError } from '@/utils/requests';
+import { buildOfferFormData } from '@/utils/offers';
+import { OFFERS_QUERY_KEY } from './useGetOffers';
 
-type Response = {
-  data: Offer[];
-};
-
-const postOffers = async (offer: typeof createOfferDefatulState) => {
-  try {
-    const formData = generateFormOfferRequest(offer);
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.post<Response>(
-      `/functions/v1/offers`,
-      formData,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Promoción añadida correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+const postOffer = async (values: OfferFormValues) => {
+  const response = await miBauuClient.post<{ data: Offer[] }>('/offers', buildOfferFormData(values));
+  return response.data.data[0];
 };
 
 export const usePostOffers = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['post_offers'],
-    mutationFn: (offer: typeof createOfferDefatulState) => postOffers(offer),
+    mutationFn: postOffer,
+    onSuccess: () => {
+      toast.success('Promoción creada correctamente');
+      return queryClient.invalidateQueries({ queryKey: OFFERS_QUERY_KEY });
+    },
+    onError: (error) => handleError(error),
   });
 };

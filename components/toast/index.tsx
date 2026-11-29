@@ -2,8 +2,10 @@
 import React from 'react';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import { useTheme } from '@/hooks/use-theme';
 
 export const Toast = () => {
+  const { theme } = useTheme();
   return (
     <ToastContainer
       style={{ width: '400px' }}
@@ -16,7 +18,7 @@ export const Toast = () => {
       pauseOnFocusLoss
       draggable
       pauseOnHover
-      theme="light"
+      theme={theme}
     />
   );
 };

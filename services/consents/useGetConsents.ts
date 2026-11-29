@@ -1,33 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { miBauuClient } from '../common/serviceBase';
-import { handleError } from '@/utils/requests';
-import { Consents } from '@/types/consents';
+import { Consent } from '@/types/consents';
 
-type Response = {
-  data: Consents[];
-};
+export const CONSENTS_QUERY_KEY = ['consents'];
 
 const getConsents = async () => {
-  try {
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.get<Response>(
-      '/functions/v1/consents',
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+  const response = await miBauuClient.get<{ data: Consent[] }>('/consents');
+  return response.data.data;
 };
 
-export const useGetConsents = () => {
-  return useQuery({
-    queryKey: ['consents'],
+/** Errors are not swallowed: the screen shows an error state with a retry button. */
+export const useGetConsents = () =>
+  useQuery({
+    queryKey: CONSENTS_QUERY_KEY,
     queryFn: getConsents,
   });
-};

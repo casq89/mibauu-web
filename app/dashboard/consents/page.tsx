@@ -1,85 +1,108 @@
 'use client';
-import { NoResults } from '@/components/no-results';
-import { TableSekeleton } from '@/components/table-skeleton';
-import { ToggleSwitch } from '@/components/toggle-switch/indext';
-import { useGetConsents } from '@/services/consents/useGetConsents';
+
 import React from 'react';
+import { useGetConsents } from '@/services/consents/useGetConsents';
+import { ConsentSummary, ConsentsTable } from '../_components/consents/consents-table';
+import {
+  ConsentFilters,
+  optionFilterValue,
+  summarizeOptions,
+  useConsentFilters,
+} from '../_components/consents/use-consent-filters';
+import {
+  EmptyState,
+  ErrorState,
+  ListSkeleton,
+  NoMatchesState,
+  Pagination,
+} from '../_components/shared/states';
+import { FilterSelect, ResetFiltersButton, SearchInput, Toolbar } from '../_components/shared/toolbar';
+import { PAGE_SIZE } from '../_components/shared/use-list-state';
+import { PageHeader, pluralize } from '../_components/shared/ui';
 
-export default function Page() {
-  const { data: consents, isLoading: isLoadingConsent } = useGetConsents();
+export default function ConsentsPage() {
+  const { data: consents = [], isLoading, isError, refetch, isRefetching } = useGetConsents();
+  const summary = React.useMemo(() => summarizeOptions(consents), [consents]);
+  const list = useConsentFilters(consents);
 
-  if (isLoadingConsent) return <TableSekeleton />;
-  return (
-    <div className="p-3">
-      <div className="flex items-center mb-3">
-        <h1 className="text-primary mr-3">Consentimientos</h1>
-      </div>
-      {!consents?.length ? (
-        <NoResults
-          message="No hay consentimientos"
-          description="Agrega consentimientos para verlos aquí"
+  const renderContent = () => {
+    if (isLoading) return <ListSkeleton withThumbnail={false} />;
+    if (isError) {
+      return <ErrorState title="No se pudieron cargar los consentimientos" onRetry={refetch} isRetrying={isRefetching} />;
+    }
+    if (consents.length === 0) {
+      return (
+        <EmptyState
+          title="Aún no hay consentimientos"
+          description="Aparecerán aquí cuando los usuarios acepten o rechacen las opciones desde la app."
         />
-      ) : (
-        <div className="w-full overflow-hidden rounded-2xl border border-gray-200 shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50 sticky top-0 z-10">
-                <tr>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    ID
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Device ID
-                  </th>
-                  <th
-                    colSpan={2}
-                    scope="col"
-                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-secondary"
-                  >
-                    Opciones de consentimiento
-                  </th>
-                </tr>
-              </thead>
+      );
+    }
+    if (list.filteredCount === 0) return <NoMatchesState onReset={list.resetFilters} />;
+    return (
+      <>
+        <ConsentsTable consents={list.pageItems} />
+        <Pagination
+          page={list.page}
+          pageCount={list.pageCount}
+          pageSize={PAGE_SIZE}
+          total={list.filteredCount}
+          onChange={list.setPage}
+        />
+      </>
+    );
+  };
 
-              <tbody className="divide-y divide-gray-200 bg-white">
-                {consents.map(({ id, device_id, consent_options }) => (
-                  <tr key={id} className="hover:bg-gray-50">
-                    <td className="whitespace-nowrap px-4 py-3 text-sm text-gray-900 font-medium">
-                      <code className="rounded bg-gray-100 px-1 py-0.5 text-xs text-secondary">
-                        {id}
-                      </code>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-sm text-secondary">
-                      {device_id}
-                    </td>
-                    {consent_options.map(({ name, description, enable }) => (
-                      <td
-                        key={name}
-                        className="px-4 py-3 text-sm text-secondary"
-                      >
-                        <p className="line-clamp-2 max-w-xl">Nombre: {name}</p>
-                        <p className="line-clamp-2 max-w-xl">
-                          Descripción: {description}
-                        </p>
-                        <div className="flex items-center">
-                          <span className="mr-5">Estado:</span>{' '}
-                          <ToggleSwitch enabled={enable} />
-                        </div>
-                      </td>
-                    ))}
-                  </tr>
+  return (
+    <div className="space-y-4 p-3 md:p-4">
+      <PageHeader
+        title="Consentimientos"
+        countLabel={
+          !isLoading && !isError
+            ? `${pluralize(consents.length, 'dispositivo registrado', 'dispositivos registrados')} desde la app`
+            : null
+        }
+      />
+
+      {!isLoading && !isError ? <ConsentSummary summary={summary} /> : null}
+
+      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-surface shadow-sm">
+        {consents.length > 0 ? (
+          <Toolbar>
+            <SearchInput
+              label="Buscar dispositivos"
+              placeholder="Buscar por ID de dispositivo"
+              value={list.filters.search}
+              onChange={(search) => list.updateFilters({ search })}
+            />
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center">
+              <FilterSelect
+                label="Filtrar por consentimiento"
+                value={list.filters.option}
+                onChange={(option) => list.updateFilters({ option })}
+              >
+                <option value="">Todos los consentimientos</option>
+                {summary.map(({ name }) => (
+                  <React.Fragment key={name}>
+                    <option value={optionFilterValue(name, true)}>{name}: aceptado</option>
+                    <option value={optionFilterValue(name, false)}>{name}: rechazado</option>
+                  </React.Fragment>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+              </FilterSelect>
+              <FilterSelect
+                label="Ordenar por"
+                value={list.filters.sort}
+                onChange={(sort) => list.updateFilters({ sort: sort as ConsentFilters['sort'] })}
+              >
+                <option value="recent">Más recientes</option>
+                <option value="oldest">Más antiguos</option>
+              </FilterSelect>
+              {list.hasActiveFilters ? <ResetFiltersButton onClick={list.resetFilters} /> : null}
+            </div>
+          </Toolbar>
+        ) : null}
+        {renderContent()}
+      </section>
     </div>
   );
 }

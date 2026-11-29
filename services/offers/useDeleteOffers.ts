@@ -1,34 +1,22 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'react-toastify';
 import { miBauuClient } from '../common/serviceBase';
 import { handleError } from '@/utils/requests';
-import { toast } from 'react-toastify';
+import { OFFERS_QUERY_KEY } from './useGetOffers';
 
-type Response = {
-  data: { success: boolean };
-};
-
-const deleteOffers = async (id: number) => {
-  try {
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.delete<Response>(
-      `/functions/v1/offers/${id}`,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Promoción eliminada correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return { success: false };
-  }
+const deleteOffer = async (id: number) => {
+  await miBauuClient.delete(`/offers/${id}`);
 };
 
 export const useDeleteOffers = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['delete_offers'],
-    mutationFn: (id: number) => deleteOffers(id),
+    mutationFn: deleteOffer,
+    onSuccess: () => {
+      toast.success('Promoción eliminada correctamente');
+      return queryClient.invalidateQueries({ queryKey: OFFERS_QUERY_KEY });
+    },
+    onError: (error) => handleError(error),
   });
 };

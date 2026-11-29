@@ -1,13 +1,16 @@
 export type Category = {
-  id?: string;
+  id: number;
   name: string;
   description: string;
+  /** Absolute image URL, or null for legacy categories without image. */
+  image: string | null;
   enable: boolean;
 };
 
-export type CategoryDefaultState = {
-  id?: string;
-  name?: string;
-  description?: string;
-  enable?: boolean;
+export type CategoryFormValues = {
+  name: string;
+  description: string;
+  enable: boolean;
+  /** Newly selected file; null keeps the current image. */
+  image: File | null;
 };

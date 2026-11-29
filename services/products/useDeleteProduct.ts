@@ -1,34 +1,22 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'react-toastify';
 import { miBauuClient } from '../common/serviceBase';
 import { handleError } from '@/utils/requests';
-import { toast } from 'react-toastify';
+import { PRODUCTS_QUERY_KEY } from './useGetProducts';
 
-type Response = {
-  data: { success: boolean };
-};
-
-const deleteProducts = async (id: number) => {
-  try {
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.delete<Response>(
-      `/functions/v1/products/${id}`,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Producto eliminado correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return { success: false };
-  }
+const deleteProduct = async (id: number) => {
+  await miBauuClient.delete(`/products/${id}`);
 };
 
 export const useDeleteProducts = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['delete_products'],
-    mutationFn: (id: number) => deleteProducts(id),
+    mutationFn: deleteProduct,
+    onSuccess: () => {
+      toast.success('Producto eliminado correctamente');
+      return queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
+    },
+    onError: (error) => handleError(error),
   });
 };

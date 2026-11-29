@@ -1,36 +1,40 @@
-import { useMutation } from '@tanstack/react-query';
-import { miBauuClient } from '../common/serviceBase';
-import { handleError } from '@/utils/requests';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { Category, CategoryDefaultState } from '@/types/categories';
+import { miBauuClient } from '../common/serviceBase';
+import { Category, CategoryFormValues } from '@/types/categories';
+import { handleError } from '@/utils/requests';
+import { buildCategoryFormData } from '@/utils/categories';
+import { PRODUCTS_QUERY_KEY } from '../products/useGetProducts';
+import { CATEGORIES_QUERY_KEY } from './useGetCategories';
 
-type Response = {
-  data: Category[];
+type PutCategoryInput = {
+  id: number;
+  /** Partial update: only the given fields change. */
+  values: Partial<CategoryFormValues>;
+  successMessage?: string;
 };
 
-const putCategories = async ({ id, ...restCategory }: CategoryDefaultState) => {
-  try {
-    const token = await localStorage.getItem('token');
-    const response = await miBauuClient.put<Response>(
-      `/functions/v1/categories/${id}`,
-      restCategory,
-      {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      }
-    );
-    toast.success('Categoría actualizada correctamente');
-    return response.data.data;
-  } catch (error) {
-    handleError(error);
-    return [];
-  }
+const putCategory = async ({ id, values }: PutCategoryInput) => {
+  const response = await miBauuClient.put<{ data: Category[] }>(
+    `/categories/${id}`,
+    buildCategoryFormData(values)
+  );
+  return response.data.data[0];
 };
 
 export const usePutCategories = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['put_categories'],
-    mutationFn: (category: CategoryDefaultState) => putCategories(category),
+    mutationFn: putCategory,
+    onSuccess: (_category, { successMessage }) => {
+      toast.success(successMessage ?? 'Categoría actualizada correctamente');
+      // Products show the category name.
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY }),
+      ]);
+    },
+    onError: (error) => handleError(error),
   });
 };

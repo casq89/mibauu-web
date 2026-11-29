@@ -1,15 +1,12 @@
 'use client';
 import React from 'react';
 import Link from 'next/link';
-import { ChevronDownIcon } from '../side-icons';
 
 type SideBarOptionProps = {
   title: string;
   href: string;
   component: React.ReactElement;
   onClick?: (event: React.MouseEvent<HTMLAnchorElement, MouseEvent>) => void;
-  isAcordion?: boolean;
-  subMenuComponent?: React.ReactElement;
   isActive?: boolean;
 };
 
@@ -18,26 +15,21 @@ export const SideBarOption = ({
   href,
   component,
   onClick,
-  isAcordion = false,
-  subMenuComponent,
   isActive = false,
-}: SideBarOptionProps) => {
-  const styles = isActive ? 'bg-gray-800' : '';
-
-  return (
-    <li>
-      <Link
-        className={`flex items-center justify-between p-2 text-primary rounded-lg hover:text-white hover:bg-green group border-b-[1px] border-green/40 ${styles}`}
-        href={href}
-        onClick={onClick}
-      >
-        <div className="flex">
-          {component}
-          <span className="ms-3">{title}</span>
-        </div>
-        {isAcordion ? <ChevronDownIcon /> : null}
-      </Link>
-      {isAcordion ? subMenuComponent : null}
-    </li>
-  );
-};
+}: SideBarOptionProps) => (
+  <li>
+    <Link
+      className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 ${
+        isActive
+          ? 'bg-primary/60 font-semibold text-on-primary dark:bg-primary/15 dark:text-primary'
+          : 'font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+      }`}
+      href={href}
+      onClick={onClick}
+      aria-current={isActive ? 'page' : undefined}
+    >
+      {component}
+      <span>{title}</span>
+    </Link>
+  </li>
+);

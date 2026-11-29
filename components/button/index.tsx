@@ -12,15 +12,15 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const levels = {
   primary: {
-    background: 'bg-primary text-secondary',
+    background: 'bg-primary text-on-primary',
     hover: 'hover:bg-primary/80',
   },
   secondary: {
-    background: 'bg-secondary text-primary',
+    background: 'bg-secondary text-on-secondary',
     hover: 'hover:bg-secondary/80',
   },
   disabled: {
-    background: 'bg-gray-300 text-slate-500',
+    background: 'bg-gray-300 text-gray-500',
     hover: '',
   },
   danger: {
@@ -40,7 +40,8 @@ export const Button = ({
   isLoading,
   ...buttonProps
 }: ButtonProps) => {
-  const progressColor = level === 'primary' ? 'bg-secondary' : 'bg-white';
+  const progressColor =
+    level === 'primary' ? 'bg-on-primary' : level === 'secondary' ? 'bg-on-secondary' : 'bg-white';
   return (
     <div className="flex justify-center">
       <button

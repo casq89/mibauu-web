@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import 'react-confirm-alert/src/react-confirm-alert.css';
 import './globals.css';
 import { Toast } from '@/components/toast';
+import { THEME_INIT_SCRIPT } from '@/hooks/use-theme';
 
 export const metadata: Metadata = {
   title: 'mibauu',
@@ -14,7 +15,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es">
+    // The init script sets the `dark` class before React hydrates.
+    <html lang="es" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
         {children}
         <Toast />
