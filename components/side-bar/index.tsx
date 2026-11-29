@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { isAdmin, useCurrentUser } from '@/hooks/use-current-user';
 import {
+  ChartIcon,
   DocEditIcon,
   ExitIcon,
   OffersIcon,
@@ -14,6 +15,9 @@ import {
   UserIcon,
 } from '../side-icons';
 import { SideBarOption } from '../side-bar-option';
+import { useGetOrders } from '@/services/orders/useGetOrders';
+import { isActiveOrder } from '@/utils/orders';
+import { pluralize } from '@/app/dashboard/_components/shared/ui';
 
 type SideBarProps = {
   /** Only used on small screens, where the sidebar is an off-canvas menu. */
@@ -28,8 +32,11 @@ type NavItem = {
   adminOnly?: boolean;
 };
 
+const ORDERS_HREF = '/dashboard/orders';
+
 const NAV_ITEMS: NavItem[] = [
-  { title: 'Pedidos', href: '/dashboard/orders', icon: <OrdersIcon /> },
+  { title: 'Pedidos', href: ORDERS_HREF, icon: <OrdersIcon /> },
+  { title: 'Métricas', href: '/dashboard/metrics', icon: <ChartIcon /> },
   { title: 'Productos', href: '/dashboard', icon: <StatsIcon /> },
   { title: 'Categorías', href: '/dashboard/categories', icon: <DocEditIcon /> },
   { title: 'Promociones', href: '/dashboard/offers', icon: <OffersIcon /> },
@@ -42,6 +49,10 @@ export const SideBar = ({ isOpen = false, onClose }: SideBarProps) => {
   const user = useCurrentUser();
   const pathname = usePathname();
   const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin(user));
+  // Same query as the orders screen (shared cache, refetched every minute), so the
+  // counter updates on its own and right after a status change.
+  const { data: orders } = useGetOrders();
+  const activeOrders = orders?.filter(isActiveOrder).length ?? 0;
 
   return (
     <>
@@ -64,6 +75,10 @@ export const SideBar = ({ isOpen = false, onClose }: SideBarProps) => {
                 href={href}
                 component={icon}
                 isActive={pathname === href}
+                {...(href === ORDERS_HREF && {
+                  badge: activeOrders,
+                  badgeLabel: pluralize(activeOrders, 'pedido pendiente', 'pedidos pendientes'),
+                })}
               />
             ))}
             <SideBarOption

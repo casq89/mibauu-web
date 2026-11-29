@@ -4,6 +4,7 @@ import { miBauuClient } from '../common/serviceBase';
 import { Order, OrderStatus } from '@/types/orders';
 import { handleOrderError, ORDER_STATUS_LABELS } from '@/utils/orders';
 import { PRODUCTS_QUERY_KEY } from '../products/useGetProducts';
+import { METRICS_QUERY_KEY } from '../metrics/useGetMetrics';
 import { ORDERS_QUERY_KEY } from './useGetOrders';
 
 type PutOrderStatusInput = { id: number; status: OrderStatus };
@@ -24,9 +25,10 @@ export const usePutOrderStatus = () => {
           ? `Pedido #${id} cancelado: el stock se devolvió`
           : `Pedido #${id}: ${ORDER_STATUS_LABELS[status].toLowerCase()}`
       );
-      // Cancelling gives stock back to the products.
+      // Cancelling gives stock back to the products and takes the order out of the sales.
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: METRICS_QUERY_KEY }),
         status === 'cancelled' ? queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY }) : null,
       ]);
     },

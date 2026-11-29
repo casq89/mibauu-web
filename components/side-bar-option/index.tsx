@@ -8,6 +8,10 @@ type SideBarOptionProps = {
   component: React.ReactElement;
   onClick?: (event: React.MouseEvent<HTMLAnchorElement, MouseEvent>) => void;
   isActive?: boolean;
+  /** Notification-style counter shown at the right; hidden when 0 or missing. */
+  badge?: number;
+  /** Accessible description of the badge, e.g. "3 pedidos pendientes". */
+  badgeLabel?: string;
 };
 
 export const SideBarOption = ({
@@ -16,6 +20,8 @@ export const SideBarOption = ({
   component,
   onClick,
   isActive = false,
+  badge,
+  badgeLabel,
 }: SideBarOptionProps) => (
   <li>
     <Link
@@ -30,6 +36,15 @@ export const SideBarOption = ({
     >
       {component}
       <span>{title}</span>
+      {badge ? (
+        <span
+          className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-none text-white tabular-nums dark:text-gray-50"
+          title={badgeLabel}
+        >
+          <span aria-hidden>{badge > 99 ? '99+' : badge}</span>
+          {badgeLabel ? <span className="sr-only">{badgeLabel}</span> : null}
+        </span>
+      ) : null}
     </Link>
   </li>
 );

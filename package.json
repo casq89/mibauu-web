@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:api": "vitest run",
     "admin:create": "tsx scripts/create-admin.ts",
-    "snapshot:save": "tsx scripts/snapshot.ts save",
+    "snapshot:save": "tsx scripts/snapshot.ts save", 
     "snapshot:restore": "tsx scripts/snapshot.ts restore"
   },
   "dependencies": {

@@ -23,6 +23,8 @@
   --surface: #ffffff;
   --secondary: #73493f;
   --on-secondary: #ffffff;
+  /* Data marks of the metrics charts (validated: >= 3:1 on the surface, not grayish). */
+  --chart: #a3533c;
 }
 
 .dark {
@@ -33,6 +35,7 @@
   --surface: #1c181b;
   --secondary: #e3ae9f;
   --on-secondary: #2b1a15;
+  --chart: #e07a5f;
 
   --color-gray-50: #221d21;
   --color-gray-100: #2a2429;
@@ -73,6 +76,7 @@
   --color-on-primary: #5c3a32;
   --color-secondary: var(--secondary);
   --color-on-secondary: var(--on-secondary);
+  --color-chart: var(--chart);
 }
 
 body {
