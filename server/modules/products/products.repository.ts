@@ -107,14 +107,5 @@ export const productsRepository = {
     );
   },
 
-  /** Atomic decrement; returns no rows when the product is missing or stock is short. */
-  decrementStock: (id: number, quantity: number) =>
-    query<ProductRow>(
-      `UPDATE products SET stock = stock - $2
-       WHERE id = $1 AND stock >= $2
-       RETURNING *`,
-      [id, quantity]
-    ),
-
   delete: (id: number) => query(`DELETE FROM products WHERE id = $1`, [id]),
 };

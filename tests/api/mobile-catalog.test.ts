@@ -55,7 +55,6 @@ beforeAll(async () => {
   await createProduct('disabled', { enable: false });
   await createProduct('noStock', { stock: 0 });
   await createProduct('otherCategory', { category_id: disabledCategory.id });
-  await createProduct('forPurchase', { stock: 3 });
 });
 
 describe('GET /api/mobile/products', () => {
@@ -65,7 +64,7 @@ describe('GET /api/mobile/products', () => {
 
     const ids = idsOf(body.data);
     expect(ids).toEqual(
-      expect.arrayContaining([products.regular.id, products.promo.id, products.forPurchase.id])
+      expect.arrayContaining([products.regular.id, products.promo.id])
     );
     expect(ids).not.toContain(products.disabled.id);
     expect(ids).not.toContain(products.noStock.id);
@@ -111,62 +110,22 @@ describe('GET /api/mobile/products', () => {
     expect((await api(`/api/mobile/products/${products.noStock.id}`)).body.data).toEqual([]);
   });
 
-
   it('sends the CORS headers', async () => {
     const { headers } = await api('/api/mobile/products');
     expect(headers.get('access-control-allow-origin')).toBe('*');
   });
 });
 
-describe('PUT /api/mobile/products/:id (stock purchase)', () => {
-  it('subtracts the purchased quantity', async () => {
-    const { status, body } = await api(`/api/mobile/products/${products.forPurchase.id}`, {
-      method: 'PUT',
-      json: { stock: 2 },
-    });
-    expect(status).toBe(200);
-    expect(body.data[0]).toMatchObject({ id: products.forPurchase.id, stock: 1 });
-  });
-
-  it('rejects buying more than the available stock without changing it', async () => {
-    const { status, body } = await api(`/api/mobile/products/${products.forPurchase.id}`, {
-      method: 'PUT',
-      json: { stock: 5 },
-    });
-    expect(status).toBe(400);
-    expect(body.error).toMatch(/does not have enough stock/);
-
-    const check = await api(`/api/products/${products.forPurchase.id}`, { token });
-    expect(check.body.data[0].stock).toBe(1);
-  });
-
-  it('can reach zero stock', async () => {
-    const { status, body } = await api(`/api/mobile/products/${products.forPurchase.id}`, {
+describe('PUT /api/mobile/products/:id (removed)', () => {
+  it('is no longer served and leaves the stock unchanged', async () => {
+    const { status } = await api(`/api/mobile/products/${products.regular.id}`, {
       method: 'PUT',
       json: { stock: 1 },
     });
-    expect(status).toBe(200);
-    expect(body.data[0].stock).toBe(0);
+    expect(status).toBe(405);
 
-    // Out of stock: no longer visible to the mobile app.
-    const list = await api('/api/mobile/products');
-    expect(idsOf(list.body.data)).not.toContain(products.forPurchase.id);
-  });
-
-  it('validates the quantity and the product', async () => {
-    for (const stock of [0, -1, 1.5, '2']) {
-      const { status } = await api(`/api/mobile/products/${products.regular.id}`, {
-        method: 'PUT',
-        json: { stock },
-      });
-      expect(status, String(stock)).toBe(400);
-    }
-
-    const missing = await api('/api/mobile/products/999999', {
-      method: 'PUT',
-      json: { stock: 1 },
-    });
-    expect(missing.status).toBe(404);
+    const check = await api(`/api/products/${products.regular.id}`, { token });
+    expect(check.body.data[0].stock).toBe(5);
   });
 });
 

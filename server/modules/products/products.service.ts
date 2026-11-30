@@ -64,14 +64,4 @@ export const productsService = {
     await removeImageQuietly(imageKey);
     return { success: true };
   },
-
-  decrementStock: async (id: number, quantity: number) => {
-    const rows = await withImageUrls(productsRepository.decrementStock(id, quantity));
-    if (rows.length) return rows;
-
-    if (!(await productsRepository.findImageUrl(id))) {
-      throw notFound(`Product id: ${id} does not exist`);
-    }
-    throw badRequest(`Product id: ${id} does not have enough stock`);
-  },
 };

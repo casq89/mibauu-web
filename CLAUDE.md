@@ -8,15 +8,26 @@ Guidance for Claude Code when working in this repository.
 
 ## What this project is
 
-**mibauu-web** is the admin dashboard for **mibauu**, a pet products store, **and (since the migration) its backend API**. It manages orders placed from the mobile app, products, categories, offers/promotions, and lists the consents registered from the mobile app.
+**mibauu** is a pet products store made of **one product split in two repos**: a customer mobile app (iOS + Android) and this web app. Treat them as a single project: a change to the API contract is a change to the app too.
 
-There are three sibling repos at the same level (`../`):
+**mibauu-web** (this repo) is the **admin dashboard and the backend API** of the whole product. Staff use it to manage products, categories, offers/promotions, orders placed from the mobile app, dashboard users and sales metrics, and to read the consents registered from the app. It also serves the public landing page at `/`. Everything the customer sees in the app (catalog, prices, promotions, stock, the offer banner, category images) comes from data edited here.
 
-| Repo | Role |
-|---|---|
-| `mibauu-web` (this one) | Admin dashboard + backend API (Next.js) |
-| `mibauu-backend` | Legacy backend functions (Deno). **Replaced by `app/api` in this repo** |
-| `mibauu-mobile` | Expo/React Native app that consumes the public mobile endpoints |
+Repos (siblings at the same level, `../`, on the user's Desktop):
+
+| Repo | GitHub | Role |
+|---|---|---|
+| `mibauu-web` (this one) | `casq89/mibauu-web` (public) | Admin dashboard + backend API (Next.js), live at https://mibauu.com |
+| `mibauu-mobile-v2` | `Afdz1020/mibauu-mobile-v2` | Customer app: Expo SDK 58 / React Native 0.88, **iOS and Android** native builds (bundle id / package `com.mibauu.mobile`), React Navigation, React Query + Zustand. Consumes only the public `/api/mobile/*` endpoints (guest mode: no login in the app). Its own `CLAUDE.md` describes how it calls this API |
+| `mibauu-backend` | — | Legacy backend functions (Deno). **Replaced by `app/api` in this repo**; no longer on disk |
+| `mibauu-mobile` | — | First version of the app (Expo Router, `services/common/serviceBase.ts`). **Replaced by `mibauu-mobile-v2`**; no longer on disk. Older notes and `README.md` may still name it |
+
+### Working across both repos
+
+- **This repo owns the contract.** The API section below is the source of truth; `../mibauu-mobile-v2/CLAUDE.md` ("Backend: mibauu-web") keeps a summary of what the app uses.
+- When you change, add or remove a `/api/mobile/*` endpoint, a response shape or an error message the app handles, also check `../mibauu-mobile-v2/src/api/` (one module per resource) and its mock routes (`src/api/mock/routes/routes.ts`, which must answer with the same shapes and filters as this API), and update both `CLAUDE.md` files. Ask the user before editing the other repo.
+- The app shows its own Spanish messages, never the English `{ error }` text, so changing a message is safe; changing a **status code** is not (the app branches on 400/401/409).
+- Brand colors are shared: the app's `src/theme/palette/palette.ts` / `constants/colors.ts` use the same pink `primary` `#F2C4D5`, brown `secondary` `#73493F` and background `#F2F2F2` as `app/globals.css`. Keep them in sync.
+- Dashboard data rules that change what the app shows: only `enable` records reach `/api/mobile/*`; products also need `stock > 0`; `disccount` applies only when `promotion` is true; the app banner shows only the first active offer (lowest id).
 
 ## Migration plan (ongoing goal)
 
@@ -30,41 +41,44 @@ The goal is to run everything on a **self-managed VPS** with no third-party back
 
 6. **Deploy to the VPS**. — ✅ live at https://mibauu.com since 2026-11-28 (see "Production" below)
 
-Still pending: the mobile app changes listed in "Pending work in the mobile app" below, migrate legacy images (or re-upload them), an off-server copy of the backups.
+Still pending: the mobile app work listed in "Mobile app integration status" below, migrate legacy images (or re-upload them), an off-server copy of the backups.
 
 The migration is done **step by step, guided by the user**. Do not jump ahead or make changes beyond what is asked at each step.
 
 ### Migration constraints
-- **Mobile app paths**: the app still calls the old backend as `${EXPO_PUBLIC_BFF_URL}/functions/v1/<function>` (`../mibauu-mobile/services/common/serviceBase.ts`). The `/functions/v1` rewrites were **removed on 2026-11-29** (user's decision): when the app is connected to this backend it must call the `/api/...` paths directly (mapping in "Pending work in the mobile app" below).
+- **Mobile app paths**: the `/functions/v1` rewrites were **removed on 2026-11-29** (user's decision); the app must call the `/api/...` paths directly. `mibauu-mobile-v2` already does for catalog, offers and consents (`EXPO_PUBLIC_BFF_URL=https://mibauu.com`, without `/api`).
 - Keep the response contract: success → `{ data: ... }`, error → `{ error: string }` (the frontend reads `error.response.data.error` in `utils/requests.ts`). Exception kept from legacy: login returns `{ token, user }` unwrapped.
 - Single-record endpoints (`GET/PUT /x/:id`, `POST /x`) return **arrays** (legacy behavior); a missing id on `GET` returns `{ data: [] }`.
 - Legacy image files live in the old hosted storage and are **not migrated yet**: the dashboard shows the fallback image (`public/fallback.webp`) for missing ones. When migrating, rewrite `products.imagen_url` / `offer.image`. Storage ignores URLs it does not own when deleting.
 - `next/image` only allows remote URLs listed in `next.config.ts` `images.remotePatterns` (currently `${APP_URL}/api/images/**`); add the CMS host there when it exists.
 
-### Pending work in the mobile app (`../mibauu-mobile`)
+### Mobile app integration status (`../mibauu-mobile-v2`)
 
-The mobile app is **out of scope for now**; this backend is ready for it. When the user starts on it, take this into account:
+Changes in the app are made in that repo (see "Working across both repos"). State as of 2026-11-30:
 
-1. **Base URL and paths**: point `EXPO_PUBLIC_BFF_URL` to this app (`https://mibauu.com` in production) and replace the `/functions/v1/<function>` paths (no longer served, they answer 404):
+| App feature | Endpoint | Status |
+|---|---|---|
+| Catalog | `GET /api/mobile/products` | ✅ connected |
+| Categories | `GET /api/mobile/categories` | ✅ connected (the `image` field is not shown yet) |
+| Offer banner | `GET /api/mobile/offers` | ✅ connected |
+| Login | — | removed from the app on 2026-11-30: it works in **guest mode** until customer accounts exist (`/api/auth/login` is only for dashboard accounts) |
+| Checkout / orders | `POST /api/mobile/orders` | ❌ the app still uses a mock-only contract (`/mobile-orders`, Wompi-style statuses), but as a guest |
+| Consents | `POST /api/mobile/consents` | ✅ connected: first-launch modal + Profile › Privacidad; `GET …/:deviceId` is not used |
 
-   | Old (`/functions/v1/…`) | New |
-   |---|---|
-   | `login` | `/api/auth/login` |
-   | `products`, `categories`, `offers`, `consents` | `/api/products`, `/api/categories`, `/api/offers`, `/api/consents` |
-   | `mobile-products[/:id]` | `/api/mobile/products[/:id]` |
-   | `mobile-categories[/:id]` | `/api/mobile/categories[/:id]` |
-   | `mobile-offer` | `/api/mobile/offers` |
-   | `mobile-consents[/:deviceId]` | `/api/mobile/consents[/:deviceId]` |
-   | (new) | `/api/mobile/orders` |
-2. **Checkout must create an order**: today the cart's "checkout" (`app/(tabs)/cart/index.tsx`) does not call the backend. It must `POST mobile-orders` (`/api/mobile/orders`) with `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }`:
-   - The app needs a form for the customer data (there are no customer accounts; use the same `device_id` the app already sends for consents).
+Pending, in order of impact:
+
+1. ~~Login vs. customers~~ — decided 2026-11-30: the app has no login (guest mode); orders are placed through the public endpoint. Customer accounts, if ever built, are a new feature here (not `admin_user`).
+2. **Checkout must create an order**: the app's checkout (`src/checkout/`, `src/api/orders/orders.ts`) must `POST /api/mobile/orders` with `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }`:
+   - The app needs a form for the customer data (there are no customer accounts) and must send the `device_id` already used for consents (`getDeviceId()` in the app's `src/consents/deviceId/deviceId.ts`).
+   - Payment (Wompi) is simulated in the app and has no backend; an order is created as `pending` and confirmed by staff from the dashboard. Ask the user before designing payment.
    - Handle the errors: **409** `Not enough stock for "<name>" (available: n)` (stock changed since the cart was filled: refresh the product and let the user adjust) and **400** `Product id: n is not available` (product disabled/deleted: remove it from the cart). Nothing is created on either error.
    - The response is the created order (`status: 'pending'`, prices and total as charged); show it as the confirmation and clear the cart.
    - Prices are computed by the server (promotion discount applied); the app must not send prices.
-3. **Stop subtracting stock directly**: the app must not call `PUT mobile-products/:id { stock }` anymore (orders already subtract it, so calling both would subtract twice). Remove that endpoint (`app/api/mobile/products/[id]` PUT, service and tests) once the app no longer uses it.
-4. **"My orders" and cancelling from the app are not built** (no endpoints yet). Before building them, decide with the user **how the app proves it owns an order**: `device_id` alone is guessable and should not be enough to cancel. Options: return a random per-order token when the order is created and require it, or introduce customer accounts. Also decide whether the app may cancel in any active status or only while `pending`. Cancelling must go through `ordersService.updateStatus(id, 'cancelled')` so the stock is given back and the final-status rules apply.
-5. **Category images**: `mobile-categories` now returns `image` (absolute URL). The app does not use it yet (the "Explorar categorías" banner uses a bundled image); show them where categories are listed.
-6. **Offer banner**: the app shows only the first active offer (lowest id), full width, 200px high, with its name and description over the bottom-left of the image. Offer images are 16:9 (e.g. 1600×900) with that corner left clear.
+3. ~~Retire the stock PUT~~ — ✅ done 2026-11-30: `PUT /api/mobile/products/:id { stock }` (used by the first app to subtract stock) was removed with its service, repository and schema code; it now answers 405. Orders are the only way the app changes stock. Dashboard product editing (`PUT /api/products/:id`) is unaffected.
+4. ~~Consents~~ — ✅ done 2026-11-30: the app asks on first launch (mandatory modal) and from Profile › Privacidad, and upserts with a stable `device_id` (UUID per install). It sends three options: `1` Tratamiento de datos personales, `2` Notificaciones y promociones, `3` Análisis de uso (the seed data still shows the old example options). Orders must use the same `device_id`.
+5. **"My orders" and cancelling from the app are not built** (no endpoints yet). Before building them, decide with the user **how the app proves it owns an order**: `device_id` alone is guessable and should not be enough to cancel. Options: return a random per-order token when the order is created and require it, or introduce customer accounts. Also decide whether the app may cancel in any active status or only while `pending`. Cancelling must go through `ordersService.updateStatus(id, 'cancelled')` so the stock is given back and the final-status rules apply.
+6. **Category images**: `/api/mobile/categories` returns `image` (absolute URL). The app does not use it yet (the "Explorar categorías" banner uses a bundled image); show them where categories are listed.
+7. **Offer banner**: the app shows only the first active offer (lowest id), full width, 200px high, with its name and description over the bottom-left of the image. Offer images are 16:9 (e.g. 1600×900) with that corner left clear.
 
 ## Stack
 
@@ -171,7 +185,7 @@ CORS `*` on every `/api` path (`next.config.ts`).
 
 | Path | Methods | Auth | Notes |
 |---|---|---|---|
-| `/api/auth/login` | POST | no | `{ email, password }` → `{ token, user: { email } }` |
+| `/api/auth/login` | POST | no | `{ email, password }` → `{ token, user: { id, email, name, role } }` (unwrapped). Dashboard only (the mobile app has no login) |
 | `/api/auth/me` | GET | yes | `{ data: { user: { id, email, name, role } } }`; used by the dashboard to verify the session and read the role. Login's `user` has the same shape |
 | `/api/users[/:id]` | GET, POST, PUT, DELETE | **admin** | JSON. POST `{ email, password (≥ 8), name?, enable? }`; PUT is partial, `password: ''` keeps it; responses never include `password_hash`/`token_version` |
 | `/api/orders[/:id]` | GET, PUT | yes | newest first, each with `items`; PUT `{ status }` only (see Orders rules) |
@@ -180,7 +194,7 @@ CORS `*` on every `/api` path (`next.config.ts`).
 | `/api/offers[/:id]` | GET, POST, PUT, DELETE | yes | multipart; image required on create (16:9 banner: the mobile app shows it full width with the name/description over the bottom-left) |
 | `/api/consents[/:id]` | GET | yes | |
 | `/api/metrics` | GET | yes | `?range=7d\|30d\|90d\|12m` (default `30d`) → `{ range, unit, first_day, last_day, current, previous, series, top_products, statuses }` (see Metrics rules) |
-| `/api/mobile/products[/:id]` | GET, PUT | no | GET: `enable` and `stock > 0`, filters `?promotion=true\|false&category_id=n`; PUT `{ stock: n }` atomically subtracts n (400 if not enough); legacy: orders now handle stock, retire it once the app places orders through `/mobile/orders` |
+| `/api/mobile/products[/:id]` | GET | no | `enable` and `stock > 0`, filters `?promotion=true\|false&category_id=n`. The legacy stock PUT was removed (405): stock changes only through orders |
 | `/api/mobile/categories[/:id]` | GET | no | enabled only |
 | `/api/mobile/offers` | GET | no | enabled only |
 | `/api/mobile/consents` | POST | no | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }` |
