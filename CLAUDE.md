@@ -63,6 +63,7 @@ Changes in the app are made in that repo (see "Working across both repos"). Stat
 | Offer banner | `GET /api/mobile/offers` | ✅ connected |
 | Login | — | removed from the app on 2026-11-30: it works in **guest mode** until customer accounts exist (`/api/auth/login` is only for dashboard accounts) |
 | Checkout / orders | `POST /api/mobile/orders` | ❌ the app still uses a mock-only contract (`/mobile-orders`, Wompi-style statuses), but as a guest |
+| Live order status | `GET /api/mobile/orders/events` | 🚧 temporary list in the app's Profile (needs the app's checkout to create real orders; until then, test with `curl`) |
 | Consents | `POST /api/mobile/consents` | ✅ connected: first-launch modal + Profile › Privacidad; `GET …/:deviceId` is not used |
 
 Pending, in order of impact:
@@ -199,10 +200,21 @@ CORS `*` on every `/api` path (`next.config.ts`).
 | `/api/mobile/offers` | GET | no | enabled only |
 | `/api/mobile/consents` | POST | no | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }` |
 | `/api/mobile/orders` | POST | no | JSON `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }` → 201 with the created order (status `pending`) |
+| `/api/mobile/orders/events` | GET | no | **SSE** `?device_id=…` (live order status, see Order events). Errors are JSON `{ error }` (400 without `device_id`) |
 | `/api/mobile/consents/:deviceId` | GET | no | |
 | `/api/images/:name` | GET | no | serves stored images (immutable cache) |
 
 Behavior changes vs. legacy (intentional): the `/functions/v1` paths are gone (use `/api/...`); explicit auth in code (legacy relied on the platform's JWT check); input validation (legacy accepted anything); 404 for unknown ids on PUT/DELETE (legacy 400); stock can no longer go negative; consent POST only accepts `device_id` + `consent_options`.
+
+### Order events (SSE)
+
+`GET /api/mobile/orders/events?device_id=<id>` (public) keeps the connection open (`text/event-stream`) so the mobile app learns about status changes without polling. Code: `app/api/mobile/orders/events/route.ts`, bus in `server/modules/orders/orders.events.ts`, emitted by `ordersService` after the transaction commits.
+
+- Frames: `retry: 5000`; `event: snapshot` on connect (and on every reconnection) with `{ data: [{ id, status, updated_at }] }` for all the device's orders, newest first; `event: order` with `{ data: { id, status, updated_at } }` when an order of that device is created or changes status (a `PUT` with the same status sends nothing); `: ping` every 25 s (Cloudflare closes idle connections after ~100 s).
+- It carries **only id, status and date**, no customer data: `device_id` alone does not prove ownership of an order. Decide how the app proves it before exposing details in a stream or a "my orders" endpoint.
+- The bus is an in-memory `EventEmitter` kept on `globalThis` (one copy per process, not per route bundle), valid while production runs **one** instance (`mibauu-web.service`). With several, replace it with Postgres `LISTEN/NOTIFY` (only `emitOrderChanged`/`onDevice` change).
+- Headers `Cache-Control: no-cache, no-transform` and `Content-Encoding: none` keep Next's compression from buffering the stream. Check after each deploy: `curl -N "https://mibauu.com/api/mobile/orders/events?device_id=<id>"` must print the snapshot at once and a change made in the dashboard right away.
+- Tests: `tests/api/order-events.test.ts`.
 
 ## Database
 

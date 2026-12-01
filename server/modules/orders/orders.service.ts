@@ -1,9 +1,11 @@
 import 'server-only';
 import { withTransaction } from '@/server/db/pool';
 import { badRequest, conflict, notFound } from '@/server/http/errors';
+import { emitOrderChanged } from './orders.events';
 import {
   ordersRepository,
   type NewOrderItem,
+  type OrderRow,
   type ProductForOrder,
 } from './orders.repository';
 import {
@@ -35,12 +37,24 @@ const mergeItems = (items: CreateOrderInput['items']) => {
   return [...quantities].map(([product_id, quantity]) => ({ product_id, quantity }));
 };
 
+/** Tells the connected mobile apps (live status stream) that an order was created or changed. */
+const notifyChange = ([order]: OrderRow[]) => {
+  if (!order) return;
+  emitOrderChanged({
+    id: order.id,
+    device_id: order.device_id,
+    status: order.status,
+    updated_at: order.updated_at,
+  });
+};
+
 export const ordersService = {
   list: () => ordersRepository.findAll(),
   getById: (id: number) => ordersRepository.findById(id),
+  statusesByDevice: (deviceId: string) => ordersRepository.findStatusesByDevice(deviceId),
 
-  create: ({ items, ...customer }: CreateOrderInput) =>
-    withTransaction(async (tx) => {
+  create: async ({ items, ...customer }: CreateOrderInput) => {
+    const rows = await withTransaction(async (tx) => {
       const lines = mergeItems(items);
       const products = await ordersRepository.lockProducts(
         tx,
@@ -73,20 +87,28 @@ export const ordersService = {
       const total = roundMoney(orderItems.reduce((sum, item) => sum + item.subtotal, 0));
       const id = await ordersRepository.insert(tx, { ...customer, total }, orderItems);
       return ordersRepository.findById(id, tx);
-    }),
+    });
+    // After the commit, so a listener never hears about an order that was rolled back.
+    notifyChange(rows);
+    return rows;
+  },
 
-  updateStatus: (id: number, status: OrderStatus) =>
-    withTransaction(async (tx) => {
+  updateStatus: async (id: number, status: OrderStatus) => {
+    const { rows, changed } = await withTransaction(async (tx) => {
       const current = await ordersRepository.lockStatus(tx, id);
       if (!current) throw notFound(`Order id: ${id} does not exist`);
 
-      if (current !== status) {
+      const changed = current !== status;
+      if (changed) {
         if (FINAL_STATUSES.includes(current)) {
           throw badRequest(`The order is already ${current} and cannot change`);
         }
         if (status === 'cancelled') await ordersRepository.restoreStock(tx, id);
         await ordersRepository.updateStatus(tx, id, status);
       }
-      return ordersRepository.findById(id, tx);
-    }),
+      return { rows: await ordersRepository.findById(id, tx), changed };
+    });
+    if (changed) notifyChange(rows);
+    return rows;
+  },
 };

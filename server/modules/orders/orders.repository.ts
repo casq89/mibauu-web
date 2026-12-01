@@ -41,6 +41,9 @@ export type ProductForOrder = {
   enable: boolean;
 };
 
+/** What the live status stream exposes: no customer data. */
+export type OrderStatusRow = Pick<OrderRow, 'id' | 'status' | 'updated_at'>;
+
 export type NewOrderItem = Omit<OrderItemRow, 'id'> & { product_id: number };
 
 // Items are embedded as a JSON array (NUMERIC becomes a JSON number).
@@ -68,6 +71,13 @@ export const ordersRepository = {
 
   findById: (id: number, db: Queryable = query) =>
     db<OrderRow>(`${SELECT_ORDERS} WHERE o.id = $1`, [id]),
+
+  /** Id and status of every order of a device, newest first. */
+  findStatusesByDevice: (deviceId: string) =>
+    query<OrderStatusRow>(
+      `SELECT id, status, updated_at FROM orders WHERE device_id = $1 ORDER BY id DESC`,
+      [deviceId]
+    ),
 
   /** Locks the order row until the transaction ends. */
   lockStatus: async (tx: Queryable, id: number) => {

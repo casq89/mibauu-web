@@ -38,4 +38,9 @@ export const updateOrderStatusSchema = z.object({
   status: z.enum(ORDER_STATUSES),
 });
 
+/** Query of GET /api/mobile/orders/events: same rule as `device_id` when placing an order. */
+export const deviceIdQuerySchema = z.object({
+  device_id: requiredText(100),
+});
+
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
