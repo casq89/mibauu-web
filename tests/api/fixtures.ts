@@ -17,6 +17,20 @@ export const DISABLED_ADMIN = {
   password: 'Sup3r-Secret!',
 };
 
+/** Fake Wompi transactions API (tests/api/fake-wompi.ts). */
+export const FAKE_WOMPI_PORT = 3101;
+
+/** Wompi keys of the test server (never real ones). */
+export const FAKE_WOMPI = {
+  publicKey: 'pub_test_fake',
+  privateKey: 'prv_test_fake',
+  integritySecret: 'test_integrity_fake',
+  eventsSecret: 'test_events_fake',
+};
+
+/** Deep link the payment return route redirects to in the tests. */
+export const TEST_RETURN_URL = 'mibauu://checkout/result';
+
 declare module 'vitest' {
   export interface ProvidedContext {
     apiBaseUrl: string;

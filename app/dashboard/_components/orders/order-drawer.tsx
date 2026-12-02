@@ -5,7 +5,16 @@ import { useConfirmAlert } from '@/hooks/use-confirm-alert';
 import { usePutOrderStatus } from '@/services/orders/usePutOrderStatus';
 import { Order, OrderStatus } from '@/types/orders';
 import { formatDateTime, formatPrice } from '@/utils/format';
-import { customerName, isFinalStatus, ORDER_STATUS_LABELS, orderCode } from '@/utils/orders';
+import {
+  approvedPayment,
+  customerName,
+  isFinalStatus,
+  needsRefund,
+  ORDER_STATUS_LABELS,
+  orderCode,
+  PAYMENT_STATUS_LABELS,
+  paymentMethodLabel,
+} from '@/utils/orders';
 import { Field, inputClass } from '../shared/form';
 import { FormDrawer } from '../shared/form-drawer';
 import { pluralize } from '../shared/ui';
@@ -83,11 +92,43 @@ const OrderItems = ({ order }: { order: Order }) => (
   </Section>
 );
 
+const PaymentInfo = ({ order }: { order: Order }) => {
+  if (order.payments.length === 0) return null;
+  const approved = approvedPayment(order);
+  return (
+    <Section title="Pago (Wompi)">
+      {needsRefund(order) ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          El pago fue aprobado pero el pedido está cancelado: devuelve el dinero desde el panel de Wompi
+          (referencia {approved?.reference}).
+        </p>
+      ) : null}
+      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+        {[...order.payments].reverse().map((payment) => (
+          <li key={payment.id} className="space-y-1 p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-medium text-gray-900">{PAYMENT_STATUS_LABELS[payment.status]}</span>
+              <span className="text-gray-500">{paymentMethodLabel(payment.payment_method_type)}</span>
+            </div>
+            <p className="break-all text-xs text-gray-500">
+              Ref. {payment.reference}
+              {payment.transaction_id ? ` · Transacción ${payment.transaction_id}` : ''}
+            </p>
+            <p className="text-xs text-gray-500">Actualizado el {formatDateTime(payment.updated_at)}</p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+};
+
 export const OrderDrawer = ({ order, onClose }: OrderDrawerProps) => {
   const [status, setStatus] = React.useState<OrderStatus>(order.status);
   const { handleConfirmAlert } = useConfirmAlert();
   const { mutate: updateStatus, isPending } = usePutOrderStatus();
-  const isFinal = isFinalStatus(order.status);
+  const isAwaitingPayment = order.status === 'awaiting_payment';
+  // Unpaid orders are moved only by Wompi (paid) or by the expiry (cancelled).
+  const isFinal = isFinalStatus(order.status) || isAwaitingPayment;
   const isDirty = status !== order.status;
 
   const save = () => updateStatus({ id: order.id, status }, { onSuccess: onClose });
@@ -108,7 +149,9 @@ export const OrderDrawer = ({ order, onClose }: OrderDrawerProps) => {
     : () =>
         handleConfirmAlert({
           title: 'Cancelar pedido',
-          message: `¿Seguro que quieres cancelar el pedido ${orderCode(order)}? Las unidades vuelven al stock y el pedido ya no se podrá reactivar.`,
+          message: `¿Seguro que quieres cancelar el pedido ${orderCode(order)}? Las unidades vuelven al stock y el pedido ya no se podrá reactivar.${
+            approvedPayment(order) ? ' El cliente ya pagó: tendrás que devolverle el dinero desde el panel de Wompi.' : ''
+          }`,
           onclick: async () => updateStatus({ id: order.id, status: 'cancelled' }, { onSuccess: onClose }),
         });
 
@@ -128,7 +171,15 @@ export const OrderDrawer = ({ order, onClose }: OrderDrawerProps) => {
       closeLabel="Cerrar"
     >
       <Section title="Estado">
-        {isFinal ? (
+        {isAwaitingPayment ? (
+          <div className="flex items-center gap-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
+            <OrderStatusBadge status={order.status} />
+            <span>
+              El cliente todavía no ha pagado. Pasa a «Pendiente» cuando Wompi apruebe el pago; si no paga a
+              tiempo se cancela solo y las unidades vuelven al stock.
+            </span>
+          </div>
+        ) : isFinal ? (
           <div className="flex items-center gap-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
             <OrderStatusBadge status={order.status} />
             <span>
@@ -164,6 +215,7 @@ export const OrderDrawer = ({ order, onClose }: OrderDrawerProps) => {
         )}
       </Section>
 
+      <PaymentInfo order={order} />
       <CustomerInfo order={order} />
       <OrderItems order={order} />
     </FormDrawer>

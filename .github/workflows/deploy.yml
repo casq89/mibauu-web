@@ -3,7 +3,8 @@ name: Deploy
 # Builds the app on GitHub (the VPS is too small to run `next build` comfortably), uploads the
 # result to /opt/mibauu/app on the VPS and restarts the `mibauu-web` service.
 # Images (/opt/mibauu/uploads) and secrets (/opt/mibauu/.env) live outside the app folder and
-# are never touched. Database migrations (db/migrations) are still applied by hand.
+# are never touched. Pending database migrations (db/migrations) are applied first, after a
+# backup; if one fails, the deploy stops before the new code is uploaded.
 on:
   push:
     branches: [main]
@@ -44,6 +45,19 @@ jobs:
           echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      # Only the migrations and their runner go up first: the running app does not read them,
+      # and the runner uses the `pg` already installed in /opt/mibauu/app/node_modules.
+      # Migrations must work with the code that is still running (add first, remove later).
+      - name: Migrate database
+        run: |
+          rsync -az --relative \
+            --rsync-path='sudo rsync' \
+            --chown=mibauu:mibauu \
+            ./db/migrations/ ./scripts/migrate.mjs ./scripts/migrate-production.sh \
+            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/mibauu/app/
+          ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+            'sudo -u mibauu /usr/bin/bash /opt/mibauu/app/scripts/migrate-production.sh'
 
       # Uploads the code, the build and node_modules (built on Linux x64, like the VPS).
       # Excluded paths are not deleted on the server either: `.next/cache` keeps the server's

@@ -1,6 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STAFF } from './fixtures';
-import { api, buildForm, expectUnauthorized, getToken, login, pngFile } from './helpers';
+import {
+  api,
+  buildForm,
+  expectUnauthorized,
+  getToken,
+  login,
+  payOrder,
+  pngFile,
+  type PlacedOrder,
+} from './helpers';
 
 let token: string;
 
@@ -52,14 +61,22 @@ const placeOrder = (items: Item[], overrides: Record<string, unknown> = {}) =>
 const createOrder = async (items: Item[]) => {
   const response = await placeOrder(items);
   expect(response.status).toBe(201);
-  return response.body.data[0];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return response.body.data[0] as PlacedOrder & Record<string, any>;
+};
+
+/** An order the customer already paid (`pending`): staff can move it. */
+const createPaidOrder = async (items: Item[]) => {
+  const order = await createOrder(items);
+  await payOrder(order);
+  return order;
 };
 
 const setStatus = (id: number, status: string, authToken = token) =>
   api(`/api/orders/${id}`, { method: 'PUT', token: authToken, json: { status } });
 
 describe('POST /api/mobile/orders', () => {
-  it('creates a pending order, copies prices and subtracts stock', async () => {
+  it('creates an order awaiting payment, copies prices and subtracts stock', async () => {
     const food = await createProduct({ name: 'Food', price: 45000, stock: 10 });
     const snack = await createProduct({
       name: 'Snack',
@@ -82,7 +99,7 @@ describe('POST /api/mobile/orders', () => {
       email: 'laura@example.com',
       city: 'Bogotá',
       notes: 'Tocar el timbre',
-      status: 'pending',
+      status: 'awaiting_payment',
       // 2 x 45000 + 3 x (12000 - 10%)
       total: 90000 + 32400,
     });
@@ -180,7 +197,7 @@ describe('POST /api/mobile/orders', () => {
       json: { ...customer, items: [{ product_id: product.id, quantity: 1 }] },
     });
     expect(response.status).toBe(201);
-    expect(response.body.data[0].status).toBe('pending');
+    expect(response.body.data[0].status).toBe('awaiting_payment');
   });
 });
 
@@ -208,7 +225,13 @@ describe('/api/orders', () => {
     const order = await createOrder([{ product_id: product.id, quantity: 1 }]);
 
     const found = await api(`/api/orders/${order.id}`, { token });
-    expect(found.body.data).toEqual([order]);
+    expect(found.body.data).toHaveLength(1);
+    expect(found.body.data[0]).toMatchObject({ id: order.id, total: order.total, items: order.items });
+    expect(found.body.data[0].payments).toEqual([
+      expect.objectContaining({ reference: order.payment.reference, status: 'CREATED' }),
+    ]);
+    // The token hash never leaves the server.
+    expect(found.body.data[0]).not.toHaveProperty('access_token_hash');
 
     const missing = await api('/api/orders/999999', { token });
     expect(missing.body.data).toEqual([]);
@@ -219,7 +242,7 @@ describe('/api/orders', () => {
 
   it('moves an order through its statuses without touching stock', async () => {
     const product = await createProduct({ stock: 5 });
-    const order = await createOrder([{ product_id: product.id, quantity: 2 }]);
+    const order = await createPaidOrder([{ product_id: product.id, quantity: 2 }]);
 
     for (const status of ['confirmed', 'shipped', 'pending', 'delivered']) {
       const { status: code, body } = await setStatus(order.id, status);
@@ -237,7 +260,7 @@ describe('/api/orders', () => {
 
   it('gives the stock back when cancelled, and cancelling is final', async () => {
     const product = await createProduct({ stock: 5 });
-    const order = await createOrder([{ product_id: product.id, quantity: 4 }]);
+    const order = await createPaidOrder([{ product_id: product.id, quantity: 4 }]);
     expect(await stockOf(product.id)).toBe(1);
 
     const cancelled = await setStatus(order.id, 'cancelled');
@@ -256,7 +279,7 @@ describe('/api/orders', () => {
 
   it('keeps the order when its product is deleted', async () => {
     const product = await createProduct({ name: 'Soon deleted', stock: 3 });
-    const order = await createOrder([{ product_id: product.id, quantity: 1 }]);
+    const order = await createPaidOrder([{ product_id: product.id, quantity: 1 }]);
 
     await api(`/api/products/${product.id}`, { method: 'DELETE', token });
 
@@ -284,7 +307,7 @@ describe('/api/orders', () => {
     expect((await api('/api/orders', { token: staffToken })).status).toBe(200);
 
     const product = await createProduct();
-    const order = await createOrder([{ product_id: product.id, quantity: 1 }]);
+    const order = await createPaidOrder([{ product_id: product.id, quantity: 1 }]);
     expect((await setStatus(order.id, 'confirmed', staffToken)).status).toBe(200);
   });
 });

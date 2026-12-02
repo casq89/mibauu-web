@@ -25,18 +25,14 @@ git log --oneline -1 origin/main
 - Never commit secrets: `.env*` (except `.env.example`), credentials, tokens, private keys, the VPS IP, the SSH user or passwords. The repo is **public**. If one shows up, stop and ask.
 - `origin/main` must be an ancestor of `HEAD` (`git merge-base --is-ancestor origin/main HEAD`). If it is not, stop and explain; never force-push unless the user explicitly asks for it.
 
-## 2. Database migrations (stop if any)
+## 2. Database migrations
 
-The workflow does **not** touch the database. If the changes add or modify anything in `db/migrations/` or `db/init/001_schema.sql`:
+The workflow applies pending `db/migrations/*.sql` on the VPS itself (step "Migrate database": backup, then `scripts/migrate.mjs`, before the new code is uploaded; see `docs/claude/database.md`). If the changes touch `db/migrations/` or `db/init/001_schema.sql`:
 
-- Stop before pushing and tell the user which migration script(s) must be applied on the VPS first. They run it themselves, from the repo root in PowerShell on their PC (replace the host; never write the IP in the repo):
-
-  ```powershell
-  Get-Content db/migrations/<file>.sql -Raw | ssh root@<VPS_HOST> '. /root/mibauu-db.env && psql "$DATABASE_URL" -v ON_ERROR_STOP=1'
-  ```
-
-  Every schema change must have an idempotent script in `db/migrations/` (see "Database" in `CLAUDE.md`); if a `001_schema.sql` change has none, write it first.
-- Continue only after the user confirms it was applied (or says it is not needed).
+- A `001_schema.sql` change must come with a new idempotent migration (own `BEGIN`/`COMMIT`); if it has none, write it first. **Never edit a migration that was already pushed**: the runner refuses a changed checksum and the deploy fails.
+- The migration must work with the code that is still running (add first, remove in a later deploy). If it drops or rewrites data, stop and confirm with the user before pushing.
+- Locally: `yarn db:migrate` (and `yarn test:api`, which rebuilds the test schema from `001_schema.sql`).
+- In the report, list the migrations the run applied (they appear in the "Migrate database" step log).
 
 ## 3. Local checks
 
@@ -81,7 +77,7 @@ gh run list --workflow deploy.yml --branch main --limit 3 --json databaseId,head
 - Keep only the run whose `headSha` is the commit just pushed. It can take a few seconds to appear; re-check rather than assume.
 - Expected: one `Deploy` run. **Markdown-only changes do not deploy** (`paths-ignore: '**.md'`): then no run is expected; say so in the report.
 - Wait for it: `gh run watch <id> --exit-status --interval 15` (it takes ~1.5 min; run it in the background if needed).
-- On failure: `gh run view <id> --log-failed`, and quote the relevant lines in the report. Common causes: build/typecheck/lint error (nothing was deployed), SSH `Permission denied` (the `deploy` user's `authorized_keys` or the `VPS_SSH_KEY` secret), or the restart check failing (the log includes `journalctl -u mibauu-web`). A failed run leaves production on the previous version unless the failure happened after the upload step.
+- On failure: `gh run view <id> --log-failed`, and quote the relevant lines in the report. Common causes: build/typecheck/lint error (nothing was deployed), SSH `Permission denied` (the `deploy` user's `authorized_keys` or the `VPS_SSH_KEY` secret), a failed migration (`[migrate] failed: …`; nothing was uploaded, the database is as before that file; the pre-migration backup is in `/opt/mibauu/backups`), `sudo: a password is required` (the sudoers rule for the migration is missing), or the restart check failing (the log includes `journalctl -u mibauu-web`). A failed run leaves production on the previous version unless the failure happened after the upload step.
 
 ## 7. Verify production
 

@@ -1,10 +1,23 @@
 import { z } from 'zod';
 
-/** pending -> confirmed -> shipped -> delivered; `delivered` and `cancelled` are final. */
-export const ORDER_STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as const;
+/**
+ * awaiting_payment -> pending (paid) -> confirmed -> shipped -> delivered; `delivered` and
+ * `cancelled` are final. Only payments move an order out of `awaiting_payment`.
+ */
+export const ORDER_STATUSES = [
+  'awaiting_payment',
+  'pending',
+  'confirmed',
+  'shipped',
+  'delivered',
+  'cancelled',
+] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const FINAL_STATUSES: readonly OrderStatus[] = ['delivered', 'cancelled'];
+
+/** Statuses that count as a sale (metrics): paid and not cancelled. */
+export const UNSOLD_STATUSES: readonly OrderStatus[] = ['awaiting_payment', 'cancelled'];
 
 const text = (max: number) =>
   z.string().trim().max(max, `must be at most ${max} characters`);
@@ -33,9 +46,11 @@ export const createOrderSchema = z.object({
     .max(MAX_ORDER_ITEMS, `must have at most ${MAX_ORDER_ITEMS} products`),
 });
 
-/** Body of PUT /api/orders/:id (dashboard). */
+/** Body of PUT /api/orders/:id (dashboard). `awaiting_payment` is set only by the system. */
 export const updateOrderStatusSchema = z.object({
-  status: z.enum(ORDER_STATUSES),
+  status: z.enum(ORDER_STATUSES).refine((status) => status !== 'awaiting_payment', {
+    message: 'cannot be set by hand',
+  }),
 });
 
 /** Query of GET /api/mobile/orders/events: same rule as `device_id` when placing an order. */

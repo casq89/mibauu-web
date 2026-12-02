@@ -16,7 +16,7 @@ export type PeriodBounds = {
 };
 
 export type SalesSummaryRow = {
-  /** Sum of the totals of the orders that were not cancelled. */
+  /** Sum of the totals of the paid orders that were not cancelled. */
   revenue: number;
   /** Orders that were not cancelled. */
   orders: number;
@@ -63,9 +63,9 @@ export const metricsRepository = {
 
   summary: async (from: Date, to: Date) => {
     const [row] = await query<SalesSummaryRow>(
-      `SELECT COALESCE(SUM(o.total) FILTER (WHERE o.status <> 'cancelled'), 0) AS revenue,
-              COUNT(*) FILTER (WHERE o.status <> 'cancelled')                 AS orders,
-              COALESCE(SUM(i.units) FILTER (WHERE o.status <> 'cancelled'), 0) AS units,
+      `SELECT COALESCE(SUM(o.total) FILTER (WHERE o.status NOT IN ('cancelled', 'awaiting_payment')), 0) AS revenue,
+              COUNT(*) FILTER (WHERE o.status NOT IN ('cancelled', 'awaiting_payment'))                 AS orders,
+              COALESCE(SUM(i.units) FILTER (WHERE o.status NOT IN ('cancelled', 'awaiting_payment')), 0) AS units,
               COUNT(*) FILTER (WHERE o.status = 'cancelled')                  AS cancelled
          FROM orders o
          LEFT JOIN (SELECT order_id, SUM(quantity) AS units FROM order_item GROUP BY order_id) i
@@ -90,7 +90,7 @@ export const metricsRepository = {
                 SUM(total) AS revenue,
                 COUNT(*)   AS orders
            FROM orders
-          WHERE status <> 'cancelled' AND created_at >= $3 AND created_at < $4
+          WHERE status NOT IN ('cancelled', 'awaiting_payment') AND created_at >= $3 AND created_at < $4
           GROUP BY 1
        )
        SELECT to_char(b.bucket, 'YYYY-MM-DD') AS date,
@@ -111,7 +111,7 @@ export const metricsRepository = {
               SUM(i.subtotal) AS revenue
          FROM order_item i
          JOIN orders o ON o.id = i.order_id
-        WHERE o.status <> 'cancelled' AND o.created_at >= $1 AND o.created_at < $2
+        WHERE o.status NOT IN ('cancelled', 'awaiting_payment') AND o.created_at >= $1 AND o.created_at < $2
         GROUP BY COALESCE(i.product_id::text, 'name:' || i.product_name)
         ORDER BY revenue DESC, units DESC, name
         LIMIT $3`,

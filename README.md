@@ -97,4 +97,4 @@ cd /opt/mibauu/app && sudo -u mibauu -H env PW="$PW" bash -c 'set -a; . /opt/mib
 unset PW
 ```
 
-More context for contributors (conventions, API contract, data model): see [`CLAUDE.md`](CLAUDE.md).
+More context for contributors (conventions, API contract, data model): see [`CLAUDE.md`](CLAUDE.md) and the topic docs in [`docs/claude/`](docs/claude/).

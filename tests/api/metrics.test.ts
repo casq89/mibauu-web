@@ -1,7 +1,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { dbQuery } from './db';
 import { STAFF } from './fixtures';
-import { api, buildForm, expectUnauthorized, getToken, login, pngFile } from './helpers';
+import {
+  api,
+  buildForm,
+  expectUnauthorized,
+  getToken,
+  login,
+  payOrder,
+  pngFile,
+  type PlacedOrder,
+} from './helpers';
 
 let token: string;
 
@@ -50,7 +59,8 @@ const createProduct = async (name: string, price: number) => {
   return response.body.data[0] as { id: number };
 };
 
-const placeOrder = async (productId: number, quantity: number) => {
+/** Places an order; paid by default (only paid orders are sales). */
+const placeOrder = async (productId: number, quantity: number, { paid = true } = {}) => {
   const response = await api('/api/mobile/orders', {
     method: 'POST',
     json: {
@@ -64,7 +74,9 @@ const placeOrder = async (productId: number, quantity: number) => {
     },
   });
   expect(response.status).toBe(201);
-  return response.body.data[0] as { id: number; total: number };
+  const order = response.body.data[0] as PlacedOrder;
+  if (paid) await payOrder(order);
+  return order;
 };
 
 const statusCount = (metrics: Metrics, status: string) =>
@@ -93,6 +105,7 @@ describe('GET /api/metrics', () => {
     expect(defaults.unit).toBe('day');
     expect(defaults.series).toHaveLength(30);
     expect(defaults.statuses.map((row) => row.status)).toEqual([
+      'awaiting_payment',
       'pending',
       'confirmed',
       'shipped',
@@ -115,7 +128,7 @@ describe('GET /api/metrics', () => {
     expect(months.series.every((bucket) => bucket.date.endsWith('-01'))).toBe(true);
   });
 
-  it('counts sales of the period, ignores cancelled orders and compares with the previous period', async () => {
+  it('counts paid sales of the period, ignores unpaid and cancelled orders and compares with the previous period', async () => {
     const product = await createProduct('Metrics best seller', 900000);
     const before = await getMetrics('7d');
 
@@ -125,6 +138,8 @@ describe('GET /api/metrics', () => {
       (await api(`/api/orders/${cancelled.id}`, { method: 'PUT', token, json: { status: 'cancelled' } }))
         .status
     ).toBe(200);
+    // Not paid yet: not a sale, but it shows in the statuses.
+    await placeOrder(product.id, 1, { paid: false });
     const old = await placeOrder(product.id, 3);
     // 8 days ago: outside the last 7 days, inside the 7 days before them.
     await dbQuery(`UPDATE orders SET created_at = now() - interval '8 days' WHERE id = $1`, [old.id]);
@@ -142,6 +157,7 @@ describe('GET /api/metrics', () => {
     expect(today.revenue - todayBefore.revenue).toBe(sold.total);
 
     expect(statusCount(after, 'pending')! - statusCount(before, 'pending')!).toBe(1);
+    expect(statusCount(after, 'awaiting_payment')! - statusCount(before, 'awaiting_payment')!).toBe(1);
     expect(statusCount(after, 'cancelled')! - statusCount(before, 'cancelled')!).toBe(1);
 
     const best = after.top_products.find((row) => row.product_id === product.id);

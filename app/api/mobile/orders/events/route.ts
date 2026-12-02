@@ -3,6 +3,7 @@ import { validate } from '@/server/http/validation';
 import { onDevice, type OrderChange } from '@/server/modules/orders/orders.events';
 import { deviceIdQuerySchema } from '@/server/modules/orders/orders.schemas';
 import { ordersService } from '@/server/modules/orders/orders.service';
+import { ensurePaymentSweeper } from '@/server/modules/payments/payments.sweeper';
 
 // A stream cannot be prerendered or cached, and needs the Node runtime for the event bus.
 export const dynamic = 'force-dynamic';
@@ -39,6 +40,7 @@ const frame = (event: string, data: unknown) =>
  * so nothing is lost while the app was offline.
  */
 export const GET = handle(async (req) => {
+  ensurePaymentSweeper();
   const { device_id } = validate(deviceIdQuerySchema, {
     device_id: req.nextUrl.searchParams.get('device_id') ?? undefined,
   });

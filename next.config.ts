@@ -5,7 +5,7 @@ const CORS_HEADERS = [
   { key: 'Access-Control-Allow-Origin', value: '*' },
   {
     key: 'Access-Control-Allow-Headers',
-    value: 'authorization, x-client-info, apikey, content-type',
+    value: 'authorization, x-client-info, apikey, content-type, x-order-token',
   },
   { key: 'Access-Control-Allow-Methods', value: 'GET, POST, PUT, DELETE, OPTIONS' },
 ];

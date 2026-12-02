@@ -8,6 +8,8 @@ import {
   ChartIcon,
   DocEditIcon,
   ExitIcon,
+  FeedbackIcon,
+  PawIcon,
   OffersIcon,
   OrdersIcon,
   PeopleIcon,
@@ -40,6 +42,8 @@ const NAV_ITEMS: NavItem[] = [
   { title: 'Productos', href: '/dashboard', icon: <StatsIcon /> },
   { title: 'Categorías', href: '/dashboard/categories', icon: <DocEditIcon /> },
   { title: 'Promociones', href: '/dashboard/offers', icon: <OffersIcon /> },
+  { title: 'Opiniones', href: '/dashboard/feedback', icon: <FeedbackIcon /> },
+  { title: 'Mascotas', href: '/dashboard/pets', icon: <PawIcon /> },
   { title: 'Consentimientos', href: '/dashboard/consents', icon: <UserIcon /> },
   { title: 'Usuarios', href: '/dashboard/users', icon: <PeopleIcon />, adminOnly: true },
 ];

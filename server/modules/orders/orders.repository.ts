@@ -1,5 +1,6 @@
 import 'server-only';
 import { query, type Queryable } from '@/server/db/pool';
+import type { PaymentStatus } from '@/server/modules/payments/payments.schemas';
 import type { CreateOrderInput, OrderStatus } from './orders.schemas';
 
 export type OrderItemRow = {
@@ -11,6 +12,20 @@ export type OrderItemRow = {
   unit_price: number;
   quantity: number;
   subtotal: number;
+};
+
+/** A Wompi payment attempt of an order (dates come as ISO strings from json_build_object). */
+export type OrderPaymentRow = {
+  id: number;
+  reference: string;
+  status: PaymentStatus;
+  amount_in_cents: number;
+  transaction_id: string | null;
+  payment_method_type: string | null;
+  status_message: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
 };
 
 export type OrderRow = {
@@ -28,6 +43,8 @@ export type OrderRow = {
   created_at: Date;
   updated_at: Date;
   items: OrderItemRow[];
+  /** Payment attempts, oldest first (empty for orders placed before payments existed). */
+  payments: OrderPaymentRow[];
 };
 
 /** Product fields needed to price an order and check its stock. */
@@ -46,9 +63,28 @@ export type OrderStatusRow = Pick<OrderRow, 'id' | 'status' | 'updated_at'>;
 
 export type NewOrderItem = Omit<OrderItemRow, 'id'> & { product_id: number };
 
-// Items are embedded as a JSON array (NUMERIC becomes a JSON number).
+// Items and payments are embedded as JSON arrays (NUMERIC becomes a JSON number).
+// `access_token_hash` is never selected here.
 const SELECT_ORDERS = `
-  SELECT o.*,
+  SELECT o.id, o.device_id, o.first_name, o.last_name, o.email, o.phone, o.address, o.city,
+         o.notes, o.status, o.total, o.created_at, o.updated_at,
+         COALESCE(
+           (SELECT json_agg(json_build_object(
+                     'id', p.id,
+                     'reference', p.reference,
+                     'status', p.status,
+                     'amount_in_cents', p.amount_in_cents,
+                     'transaction_id', p.transaction_id,
+                     'payment_method_type', p.payment_method_type,
+                     'status_message', p.status_message,
+                     'expires_at', p.expires_at,
+                     'created_at', p.created_at,
+                     'updated_at', p.updated_at
+                   ) ORDER BY p.id)
+              FROM payment p
+             WHERE p.order_id = o.id),
+           '[]'::json
+         ) AS payments,
          COALESCE(
            (SELECT json_agg(json_build_object(
                      'id', i.id,
@@ -78,6 +114,15 @@ export const ordersRepository = {
       `SELECT id, status, updated_at FROM orders WHERE device_id = $1 ORDER BY id DESC`,
       [deviceId]
     ),
+
+  /** Hash of the token that proves ownership (null for unknown or older orders). */
+  findTokenHash: async (id: number) => {
+    const rows = await query<{ access_token_hash: string | null }>(
+      `SELECT access_token_hash FROM orders WHERE id = $1`,
+      [id]
+    );
+    return rows[0]?.access_token_hash ?? null;
+  },
 
   /** Locks the order row until the transaction ends. */
   lockStatus: async (tx: Queryable, id: number) => {
@@ -114,13 +159,18 @@ export const ordersRepository = {
 
   insert: async (
     tx: Queryable,
-    order: Omit<CreateOrderInput, 'items'> & { total: number },
+    order: Omit<CreateOrderInput, 'items'> & {
+      total: number;
+      status: OrderStatus;
+      access_token_hash: string;
+    },
     items: NewOrderItem[]
   ) => {
     const [{ id }] = await tx<{ id: number }>(
       `INSERT INTO orders
-         (device_id, first_name, last_name, email, phone, address, city, notes, total)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (device_id, first_name, last_name, email, phone, address, city, notes, total,
+          status, access_token_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING id`,
       [
         order.device_id,
@@ -132,6 +182,8 @@ export const ordersRepository = {
         order.city,
         order.notes,
         order.total,
+        order.status,
+        order.access_token_hash,
       ]
     );
     await tx(

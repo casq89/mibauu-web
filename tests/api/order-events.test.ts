@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { api, baseUrl, buildForm, getToken, pngFile } from './helpers';
+import { api, baseUrl, buildForm, getToken, payOrder, pngFile, type PlacedOrder } from './helpers';
 
 let token: string;
 let productId: number;
@@ -41,7 +41,14 @@ const placeOrder = async (deviceId: string) => {
     json: { ...customer, device_id: deviceId, items: [{ product_id: productId, quantity: 1 }] },
   });
   expect(response.status).toBe(201);
-  return response.body.data[0] as { id: number };
+  return response.body.data[0] as PlacedOrder;
+};
+
+/** Placed and paid: staff can move it. */
+const placePaidOrder = async (deviceId: string) => {
+  const order = await placeOrder(deviceId);
+  await payOrder(order);
+  return order;
 };
 
 const setStatus = async (id: number, status: string) => {
@@ -116,7 +123,7 @@ describe('GET /api/mobile/orders/events (public)', () => {
   });
 
   it('starts with a snapshot of the status of every order of the device', async () => {
-    const first = await placeOrder('device-events-snapshot');
+    const first = await placePaidOrder('device-events-snapshot');
     const second = await placeOrder('device-events-snapshot');
     await placeOrder('device-events-snapshot-other');
     await setStatus(first.id, 'confirmed');
@@ -127,7 +134,7 @@ describe('GET /api/mobile/orders/events (public)', () => {
       expect(snapshot.event).toBe('snapshot');
       // Newest first, only this device's orders, and no personal data.
       expect(snapshot.data.data).toEqual([
-        { id: second.id, status: 'pending', updated_at: expect.any(String) },
+        { id: second.id, status: 'awaiting_payment', updated_at: expect.any(String) },
         { id: first.id, status: 'confirmed', updated_at: expect.any(String) },
       ]);
     } finally {
@@ -145,7 +152,7 @@ describe('GET /api/mobile/orders/events (public)', () => {
   });
 
   it('pushes the new status when the dashboard changes an order', async () => {
-    const order = await placeOrder('device-events-change');
+    const order = await placePaidOrder('device-events-change');
     const stream = await openStream('device-events-change');
     try {
       expect((await stream.next()).event).toBe('snapshot');
@@ -171,15 +178,30 @@ describe('GET /api/mobile/orders/events (public)', () => {
       const order = await placeOrder('device-events-create');
       expect(await stream.next()).toEqual({
         event: 'order',
-        data: { data: { id: order.id, status: 'pending', updated_at: expect.any(String) } },
+        data: { data: { id: order.id, status: 'awaiting_payment', updated_at: expect.any(String) } },
       });
     } finally {
       stream.close();
     }
   });
 
+  it('pushes "pending" when the payment is approved', async () => {
+    const order = await placeOrder('device-events-paid');
+    const stream = await openStream('device-events-paid');
+    try {
+      expect((await stream.next()).data.data).toEqual([
+        { id: order.id, status: 'awaiting_payment', updated_at: expect.any(String) },
+      ]);
+
+      await payOrder(order);
+      expect((await stream.next()).data.data).toMatchObject({ id: order.id, status: 'pending' });
+    } finally {
+      stream.close();
+    }
+  });
+
   it('does not push anything when the status does not change', async () => {
-    const order = await placeOrder('device-events-same');
+    const order = await placePaidOrder('device-events-same');
     const stream = await openStream('device-events-same');
     try {
       expect((await stream.next()).event).toBe('snapshot');
@@ -197,8 +219,8 @@ describe('GET /api/mobile/orders/events (public)', () => {
   });
 
   it('does not push the orders of other devices', async () => {
-    const mine = await placeOrder('device-events-mine');
-    const other = await placeOrder('device-events-not-mine');
+    const mine = await placePaidOrder('device-events-mine');
+    const other = await placePaidOrder('device-events-not-mine');
     const stream = await openStream('device-events-mine');
     try {
       expect((await stream.next()).event).toBe('snapshot');

@@ -18,10 +18,14 @@ import {
   ADMIN,
   DEFAULT_TEST_DATABASE_URL,
   DISABLED_ADMIN,
+  FAKE_WOMPI,
+  FAKE_WOMPI_PORT,
   STAFF,
   TEST_PORT,
+  TEST_RETURN_URL,
   TEST_UPLOADS_DIR,
 } from './fixtures';
+import { startFakeWompi } from './fake-wompi';
 
 const ROOT = process.cwd();
 const SERVER_START_TIMEOUT_MS = 120_000;
@@ -131,6 +135,13 @@ export default async function setup(project: TestProject) {
         JWT_EXPIRES_IN: '1h',
         APP_URL: baseUrl,
         UPLOADS_DIR: TEST_UPLOADS_DIR,
+        PUB_TEST_KEY: FAKE_WOMPI.publicKey,
+        PRV_TEST_KEY: FAKE_WOMPI.privateKey,
+        INTEGRITY_TEST_KEY: FAKE_WOMPI.integritySecret,
+        EVENTS_TEST_KEY: FAKE_WOMPI.eventsSecret,
+        WOMPI_API_URL: `http://localhost:${FAKE_WOMPI_PORT}/v1`,
+        PAYMENT_SWEEP_INTERVAL_SECONDS: '1',
+        MOBILE_PAYMENT_RETURN_URL: TEST_RETURN_URL,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -138,10 +149,13 @@ export default async function setup(project: TestProject) {
   // Surface server-side errors in the test output.
   server.stderr?.on('data', (chunk) => process.stderr.write(`[test-server] ${chunk}`));
 
+  const wompi = await startFakeWompi();
+
   try {
     await waitForServer(baseUrl, server);
   } catch (error) {
     stopServer(server);
+    wompi.close();
     throw error;
   }
 
@@ -149,6 +163,7 @@ export default async function setup(project: TestProject) {
 
   return async () => {
     stopServer(server);
+    wompi.close();
     await rm(path.join(ROOT, TEST_UPLOADS_DIR), { recursive: true, force: true });
   };
 }

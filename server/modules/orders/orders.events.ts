@@ -29,6 +29,17 @@ export const emitOrderChanged = (change: OrderChange) => {
   bus.emit(channel(change.device_id), change);
 };
 
+/** Same as `emitOrderChanged`, from the rows a repository returned (no-op when empty). */
+export const notifyOrderChange = ([order]: OrderChange[]) => {
+  if (!order) return;
+  emitOrderChanged({
+    id: order.id,
+    device_id: order.device_id,
+    status: order.status,
+    updated_at: order.updated_at,
+  });
+};
+
 /** Listens to the orders of one device. Returns the function that stops listening. */
 export const onDevice = (deviceId: string, listener: (change: OrderChange) => void) => {
   bus.on(channel(deviceId), listener);

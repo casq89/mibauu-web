@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { expect, inject } from 'vitest';
-import { ADMIN } from './fixtures';
+import { ADMIN, FAKE_WOMPI, FAKE_WOMPI_PORT } from './fixtures';
 
 export const baseUrl = inject('apiBaseUrl');
 
@@ -80,6 +81,93 @@ export const buildForm = (
   for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
   return form;
 };
+
+// --- Payments (Wompi) -------------------------------------------------------------------
+
+/** What POST /api/mobile/orders answers (the fields the payment tests use). */
+export type PlacedOrder = {
+  id: number;
+  status: string;
+  total: number;
+  access_token: string;
+  payment: { reference: string; status: string; checkout_url: string | null; expires_at: string };
+};
+
+export type FakeTransaction = {
+  id: string;
+  reference: string;
+  amount_in_cents: number;
+  currency: string;
+  status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'VOIDED' | 'ERROR';
+  payment_method_type: string;
+  status_message: string | null;
+  created_at: string;
+};
+
+let transactionCount = 0;
+
+/** A Wompi transaction for the order's current payment attempt. */
+export const transactionFor = (
+  order: Pick<PlacedOrder, 'total' | 'payment'>,
+  status: FakeTransaction['status'],
+  overrides: Partial<FakeTransaction> = {}
+): FakeTransaction => ({
+  id: `test-tx-${Date.now()}-${++transactionCount}`,
+  reference: order.payment.reference,
+  amount_in_cents: Math.round(order.total * 100),
+  currency: 'COP',
+  status,
+  payment_method_type: 'CARD',
+  status_message: null,
+  created_at: new Date().toISOString(),
+  ...overrides,
+});
+
+/** Sends a signed `transaction.updated` event, as Wompi does. */
+export const sendWompiEvent = (
+  transaction: FakeTransaction,
+  { secret = FAKE_WOMPI.eventsSecret, tamper }: { secret?: string; tamper?: (event: Record<string, unknown>) => void } = {}
+) => {
+  const properties = ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'];
+  const timestamp = Math.floor(Date.now() / 1000);
+  const checksum = createHash('sha256')
+    .update(`${transaction.id}${transaction.status}${transaction.amount_in_cents}${timestamp}${secret}`)
+    .digest('hex');
+  const event: Record<string, unknown> = {
+    event: 'transaction.updated',
+    data: { transaction },
+    environment: 'test',
+    signature: { properties, checksum },
+    timestamp,
+    sent_at: new Date().toISOString(),
+  };
+  tamper?.(event);
+  return api('/api/webhooks/wompi', { method: 'POST', json: event });
+};
+
+/** Makes the fake Wompi API know a transaction (as if the customer had paid in the checkout). */
+export const registerTransaction = async (transaction: FakeTransaction) => {
+  const response = await fetch(`http://localhost:${FAKE_WOMPI_PORT}/__test/transactions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(transaction),
+  });
+  expect(response.status).toBe(201);
+};
+
+/** Approves the order's payment through the webhook: the order becomes `pending`. */
+export const payOrder = async (order: PlacedOrder) => {
+  const response = await sendWompiEvent(transactionFor(order, 'APPROVED'));
+  expect(response.status).toBe(200);
+};
+
+/** Request with the order's token, as the app sends it. */
+export const withOrderToken = (path: string, token: string, method = 'GET') =>
+  fetch(`${baseUrl}${path}`, { method, headers: { 'X-Order-Token': token } }).then(async (response) => ({
+    status: response.status,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    body: (await response.json()) as any,
+  }));
 
 /** Every protected endpoint must reject requests without a valid token. */
 export const expectUnauthorized = async (path: string, method = 'GET') => {

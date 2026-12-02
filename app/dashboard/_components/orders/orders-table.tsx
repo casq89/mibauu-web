@@ -5,7 +5,7 @@ import { Order } from '@/types/orders';
 import { formatDateTime, formatPrice } from '@/utils/format';
 import { customerName, orderCode, totalUnits } from '@/utils/orders';
 import { IconButton, pluralize } from '../shared/ui';
-import { OrderStatusBadge } from './order-status-badge';
+import { OrderBadges } from './order-status-badge';
 
 type OrdersTableProps = {
   orders: Order[];
@@ -57,7 +57,7 @@ const OrderRow = ({ order, onOpen }: { order: Order; onOpen: (order: Order) => v
         {formatPrice(order.total)}
       </td>
       <td className="px-3 py-3">
-        <OrderStatusBadge status={order.status} />
+        <OrderBadges order={order} />
       </td>
       <td className="py-3 pl-3 pr-4 text-right">
         <IconButton label={`Ver pedido ${orderCode(order)}`} onClick={() => onOpen(order)}>
@@ -73,7 +73,7 @@ const OrderCard = ({ order, onOpen }: { order: Order; onOpen: (order: Order) => 
     <button type="button" onClick={() => onOpen(order)} className="w-full space-y-1 p-4 text-left hover:bg-gray-50">
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold text-gray-900">{orderCode(order)}</span>
-        <OrderStatusBadge status={order.status} />
+        <OrderBadges order={order} />
       </div>
       <p className="truncate text-sm text-gray-900">
         {customerName(order)} · <span className="text-gray-500">{order.city}</span>

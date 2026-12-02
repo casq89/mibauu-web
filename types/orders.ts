@@ -1,4 +1,10 @@
-export type OrderStatus = 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
+export type OrderStatus =
+  | 'awaiting_payment'
+  | 'pending'
+  | 'confirmed'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
 
 export type OrderItem = {
   id: number;
@@ -11,6 +17,31 @@ export type OrderItem = {
   unit_price: number;
   quantity: number;
   subtotal: number;
+};
+
+/** CREATED: link made, nothing paid yet; EXPIRED: abandoned; the rest are Wompi's. */
+export type PaymentStatus =
+  | 'CREATED'
+  | 'PENDING'
+  | 'APPROVED'
+  | 'DECLINED'
+  | 'VOIDED'
+  | 'ERROR'
+  | 'EXPIRED';
+
+/** One Wompi checkout link of an order (a retry after a decline adds another). */
+export type OrderPayment = {
+  id: number;
+  reference: string;
+  status: PaymentStatus;
+  amount_in_cents: number;
+  transaction_id: string | null;
+  /** CARD, PSE, NEQUI, BANCOLOMBIA_TRANSFER... */
+  payment_method_type: string | null;
+  status_message: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
 };
 
 export type Order = {
@@ -28,4 +59,6 @@ export type Order = {
   created_at: string;
   updated_at: string;
   items: OrderItem[];
+  /** Oldest first; empty for orders placed before payments existed. */
+  payments: OrderPayment[];
 };
