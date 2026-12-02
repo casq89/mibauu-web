@@ -18,6 +18,8 @@ import {
   ADMIN,
   DEFAULT_TEST_DATABASE_URL,
   DISABLED_ADMIN,
+  FAKE_RESEND,
+  FAKE_RESEND_PORT,
   FAKE_WOMPI,
   FAKE_WOMPI_PORT,
   STAFF,
@@ -25,6 +27,7 @@ import {
   TEST_RETURN_URL,
   TEST_UPLOADS_DIR,
 } from './fixtures';
+import { startFakeResend } from './fake-resend';
 import { startFakeWompi } from './fake-wompi';
 
 const ROOT = process.cwd();
@@ -142,6 +145,10 @@ export default async function setup(project: TestProject) {
         WOMPI_API_URL: `http://localhost:${FAKE_WOMPI_PORT}/v1`,
         PAYMENT_SWEEP_INTERVAL_SECONDS: '1',
         MOBILE_PAYMENT_RETURN_URL: TEST_RETURN_URL,
+        RESEND_API_KEY: FAKE_RESEND.apiKey,
+        RESEND_API_URL: `http://localhost:${FAKE_RESEND_PORT}`,
+        EMAIL_FROM: FAKE_RESEND.from,
+        CONTACT_EMAIL_TO: FAKE_RESEND.contactTo,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -150,12 +157,14 @@ export default async function setup(project: TestProject) {
   server.stderr?.on('data', (chunk) => process.stderr.write(`[test-server] ${chunk}`));
 
   const wompi = await startFakeWompi();
+  const resend = await startFakeResend();
 
   try {
     await waitForServer(baseUrl, server);
   } catch (error) {
     stopServer(server);
     wompi.close();
+    resend.close();
     throw error;
   }
 
@@ -164,6 +173,7 @@ export default async function setup(project: TestProject) {
   return async () => {
     stopServer(server);
     wompi.close();
+    resend.close();
     await rm(path.join(ROOT, TEST_UPLOADS_DIR), { recursive: true, force: true });
   };
 }

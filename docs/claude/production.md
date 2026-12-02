@@ -20,6 +20,9 @@ Read before touching env variables, `next.config.ts`, the deploy workflow, or pr
 | `PAYMENT_TTL_MINUTES`, `PAYMENT_SWEEP_INTERVAL_SECONDS` | how long an unpaid order holds its stock (30) and how often expiry is checked (60) |
 | `PAYMENT_REDIRECT_BASE_URL` | optional public http(s) URL of this server for Wompi's `redirect-url` when `APP_URL` is local (a tunnel); see `payments.md` |
 | `MOBILE_PAYMENT_RETURN_URL` | the app's deep link after the checkout (default `mibauu://checkout/result`) |
+| `RESEND_API_KEY` | Resend API key (mibauu's own Resend account, **Sending access** limited to `mibauu.com`). Without it `POST /api/mobile/contact` answers 503 |
+| `EMAIL_FROM`, `CONTACT_EMAIL_TO` | sender of every email (default `mibauu <contacto@mibauu.com>`) and inbox of the app's contact form (default `contacto@mibauu.com`) |
+| `RESEND_API_URL` | optional override (tests) |
 | `POSTGRES_USER/PASSWORD/DB/PORT` | Docker Compose DB settings (have defaults) |
 
 ## Production (VPS)

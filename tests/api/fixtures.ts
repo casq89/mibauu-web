@@ -28,6 +28,14 @@ export const FAKE_WOMPI = {
   eventsSecret: 'test_events_fake',
 };
 
+/** Fake Resend email API (tests/api/fake-resend.ts) and the email settings of the test server. */
+export const FAKE_RESEND_PORT = 3102;
+export const FAKE_RESEND = {
+  apiKey: 're_test_fake',
+  from: 'mibauu test <contacto@mibauu.test>',
+  contactTo: 'contacto@mibauu.test',
+};
+
 /** Deep link the payment return route redirects to in the tests. */
 export const TEST_RETURN_URL = 'mibauu://checkout/result';
 

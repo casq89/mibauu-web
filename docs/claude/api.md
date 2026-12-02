@@ -41,6 +41,7 @@ Read before adding or changing any route under `app/api/`, a response shape, a s
 | `/api/mobile/feedback` | POST | no | JSON `{ device_id, survey_id, survey_version, trigger?, nps_score (0–10), answers?: [{ question_id, value: string \| number \| string[] }] (≤ 10), comment? (≤ 500), app_version?, platform? }` → 201 `[feedback]` (status `new`); **429** if the device answered the same survey in the last 24 h |
 | `/api/mobile/pets` | GET, POST | no | GET `?device_id=` → the device's pets (oldest first, `[]` if none; 400 without it). POST JSON `{ device_id, name, species: 'dog' \| 'cat' \| 'other', breed?, age_years? (0–40 or null) }` → 201 `[pet]`; **409** at 20 pets |
 | `/api/mobile/pets/:id` | PUT, DELETE | no | PUT: same body as POST, replaces every field → `[pet]`. DELETE `?device_id=` → `[pet]`. **404** if the pet does not exist or belongs to another device |
+| `/api/mobile/contact` | POST | no | contact form: JSON `{ device_id, name (≤ 100), email, phone? (≤ 30), message (≤ 2000), app_version?, platform? }` → 201 `[contact_message]` (`email_status: 'sent'`). The server emails it to `CONTACT_EMAIL_TO` (**no recipient field**: the app cannot choose it) with the customer as reply-to. **429** at 3 messages per device in 24 h, **502** if the email provider fails (retrying is fine), **503** without email configured |
 | `/api/images/:name` | GET | no | serves stored images (immutable cache) |
 
 ## Order events (SSE)

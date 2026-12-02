@@ -42,6 +42,15 @@ const envSchema = z.object({
   PAYMENT_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
   /** Deep link of the mobile app that opens the payment result. */
   MOBILE_PAYMENT_RETURN_URL: z.string().min(1).default('mibauu://checkout/result'),
+
+  // Email (Resend). Without the API key, endpoints that send email answer 503.
+  RESEND_API_KEY: optionalSecret,
+  /** Overrides Resend's API base URL (the tests use a fake server). */
+  RESEND_API_URL: optionalSecret.pipe(z.string().url().optional()),
+  /** Sender of every email; its domain must be verified in Resend. */
+  EMAIL_FROM: z.string().min(1).default('mibauu <contacto@mibauu.com>'),
+  /** Inbox that receives the messages of the app's contact form (fixed: never sent by the app). */
+  CONTACT_EMAIL_TO: z.string().email().default('contacto@mibauu.com'),
 });
 
 export type Env = z.infer<typeof envSchema>;

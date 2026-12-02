@@ -17,6 +17,7 @@ Changes in the app are made in that repo; **ask the user before editing it**.
 | Consents | `POST /api/mobile/consents` | ✅ first-launch modal + Profile › Privacidad; options `1` datos personales, `2` notificaciones, `3` análisis de uso (the seed still shows old example options); `GET …/:deviceId` is not used |
 | Feedback (NPS) | `POST /api/mobile/feedback` | ✅ Profile › «Danos tu opinión» |
 | Pets | `GET/POST /api/mobile/pets`, `PUT/DELETE /api/mobile/pets/:id` | ✅ Profile › Mis Mascotas |
+| Contact form | `POST /api/mobile/contact` | ✅ 2026-12-02: Profile › «Contáctanos» (`ContactScreen`); emails `contacto@mibauu.com` via Resend. Needs `RESEND_API_KEY` in production |
 | Stock PUT | `PUT /api/mobile/products/:id` | removed 2026-11-30 (405): orders are the only way the app changes stock |
 
 Pending: a "my orders" detail screen in the app (the endpoint and tokens exist), cancelling paid orders from the app (decide with the user), category images outside Home.
@@ -28,7 +29,7 @@ Goal: run everything on a **self-managed VPS** with no third-party backend platf
 1. Self-hosted PostgreSQL — ✅ Docker for development, native PostgreSQL 18 in production.
 2. Image storage on the VPS disk (no CMS: images are only uploaded through product/offer forms) — ✅ local-disk driver; static assets in `public/`.
 3. This Next.js app is the backend (`app/api/**`), replacing `mibauu-backend` — ✅.
-4. Own auth — ✅ (`admin_user` + JWT, roles). Password reset by email is **not** built (no mail server).
+4. Own auth — ✅ (`admin_user` + JWT, roles). Password reset by email is **not** built (email sending exists since 2026-12-02: `server/modules/email`).
 5. Frontend talks only to `/api` — ✅.
 6. Deploy to the VPS — ✅ live since 2026-11-28.
 
