@@ -1,10 +1,12 @@
 import 'server-only';
 import { query, type Queryable } from '@/server/db/pool';
 import type { PaymentStatus } from './payments.schemas';
+import type { WompiEnvironment } from './wompi';
 
 export type PaymentRow = {
   id: number;
   order_id: number;
+  environment: WompiEnvironment;
   reference: string;
   amount_in_cents: number;
   currency: string;
@@ -15,18 +17,22 @@ export type PaymentRow = {
 
 export type NewPayment = {
   order_id: number;
+  environment: WompiEnvironment;
   reference: string;
   amount_in_cents: number;
   expires_at: Date;
 };
 
+const PAYMENT_COLUMNS =
+  'id, order_id, environment, reference, amount_in_cents, currency, status, transaction_id, expires_at';
+
 export const paymentsRepository = {
   insert: async (tx: Queryable, payment: NewPayment) => {
     const [row] = await tx<PaymentRow>(
-      `INSERT INTO payment (order_id, reference, amount_in_cents, expires_at)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, order_id, reference, amount_in_cents, currency, status, transaction_id, expires_at`,
-      [payment.order_id, payment.reference, payment.amount_in_cents, payment.expires_at]
+      `INSERT INTO payment (order_id, environment, reference, amount_in_cents, expires_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING ${PAYMENT_COLUMNS}`,
+      [payment.order_id, payment.environment, payment.reference, payment.amount_in_cents, payment.expires_at]
     );
     return row;
   },
@@ -43,7 +49,7 @@ export const paymentsRepository = {
   /** Every attempt of an order, oldest first, locked until the transaction ends. */
   lockByOrder: (tx: Queryable, orderId: number) =>
     tx<PaymentRow>(
-      `SELECT id, order_id, reference, amount_in_cents, currency, status, transaction_id, expires_at
+      `SELECT ${PAYMENT_COLUMNS}
          FROM payment
         WHERE order_id = $1
         ORDER BY id
@@ -51,14 +57,17 @@ export const paymentsRepository = {
       [orderId]
     ),
 
-  /** References of the attempts that may still have a transaction Wompi has not told us about. */
-  findOpenReferences: async (orderId: number) =>
+  /**
+   * References of the attempts of one environment that may still have a transaction Wompi has
+   * not told us about.
+   */
+  findOpenReferences: async (orderId: number, environment: WompiEnvironment) =>
     (
       await query<{ reference: string }>(
         `SELECT reference FROM payment
-          WHERE order_id = $1 AND status IN ('CREATED', 'PENDING')
+          WHERE order_id = $1 AND environment = $2 AND status IN ('CREATED', 'PENDING')
           ORDER BY id`,
-        [orderId]
+        [orderId, environment]
       )
     ).map((row) => row.reference),
 

@@ -9,6 +9,7 @@ import {
   approvedPayment,
   customerName,
   isFinalStatus,
+  isTestPayment,
   needsRefund,
   ORDER_STATUS_LABELS,
   orderCode,
@@ -97,6 +98,11 @@ const PaymentInfo = ({ order }: { order: Order }) => {
   const approved = approvedPayment(order);
   return (
     <Section title="Pago (Wompi)">
+      {isTestPayment(order) ? (
+        <p role="note" className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-violet-800">
+          Pagado en el modo de pruebas de Wompi: no se recibió dinero. No lo despaches; puedes cancelarlo.
+        </p>
+      ) : null}
       {needsRefund(order) ? (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           El pago fue aprobado pero el pedido está cancelado: devuelve el dinero desde el panel de Wompi
@@ -107,7 +113,14 @@ const PaymentInfo = ({ order }: { order: Order }) => {
         {[...order.payments].reverse().map((payment) => (
           <li key={payment.id} className="space-y-1 p-3 text-sm">
             <div className="flex items-center justify-between gap-3">
-              <span className="font-medium text-gray-900">{PAYMENT_STATUS_LABELS[payment.status]}</span>
+              <span className="font-medium text-gray-900">
+                {PAYMENT_STATUS_LABELS[payment.status]}
+                {payment.environment === 'test' ? (
+                  <span className="ml-2 rounded bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-700">
+                    Prueba
+                  </span>
+                ) : null}
+              </span>
               <span className="text-gray-500">{paymentMethodLabel(payment.payment_method_type)}</span>
             </div>
             <p className="break-all text-xs text-gray-500">
@@ -150,7 +163,9 @@ export const OrderDrawer = ({ order, onClose }: OrderDrawerProps) => {
         handleConfirmAlert({
           title: 'Cancelar pedido',
           message: `¿Seguro que quieres cancelar el pedido ${orderCode(order)}? Las unidades vuelven al stock y el pedido ya no se podrá reactivar.${
-            approvedPayment(order) ? ' El cliente ya pagó: tendrás que devolverle el dinero desde el panel de Wompi.' : ''
+            approvedPayment(order) && !isTestPayment(order)
+              ? ' El cliente ya pagó: tendrás que devolverle el dinero desde el panel de Wompi.'
+              : ''
           }`,
           onclick: async () => updateStatus({ id: order.id, status: 'cancelled' }, { onSuccess: onClose }),
         });

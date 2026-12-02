@@ -12,7 +12,7 @@ Changes in the app are made in that repo; **ask the user before editing it**.
 | Categories | `GET /api/mobile/categories` | ✅ connected (images only in the Home shortcuts) |
 | Offer banner | `GET /api/mobile/offers` | ✅ connected: every active offer (by id), full width, 300 px, auto-advancing slider; images 16:9, center-cropped to ~1.2:1 (keep the subject centered and the bottom-left clear) |
 | Login | — | removed 2026-11-30: **guest mode** until customer accounts exist (customer accounts would be a new feature here, not `admin_user`) |
-| Checkout / orders + Wompi payment | `POST /api/mobile/orders`, `GET /api/mobile/orders/:id`, `POST …/:id/payments`, `POST …/:id/cancel`, `GET /api/mobile/payments/return`, `POST /api/webhooks/wompi` | ✅ built 2026-12-01, tested locally with sandbox keys. Production deploy pending: production keys in `/opt/mibauu/.env` (the workflow applies the migrations; the webhook URL in Wompi is done). Production still lacks the `feedback`, `pet` and `payment` tables until that deploy |
+| Checkout / orders + Wompi payment | `POST /api/mobile/orders`, `GET /api/mobile/orders/:id`, `POST …/:id/payments`, `POST …/:id/cancel`, `GET /api/mobile/payments/return`, `POST /api/webhooks/wompi` | ✅ deployed 2026-12-02 (migrations applied by the workflow). Production uses Wompi **sandbox** keys for now; switch to `prod` keys before customers use the app (see `payments.md`) |
 | Live order status | `GET /api/mobile/orders/events` | ✅ Mi espacio personal › Pedidos; also tells the app when a payment is approved |
 | Consents | `POST /api/mobile/consents` | ✅ first-launch modal + Profile › Privacidad; options `1` datos personales, `2` notificaciones, `3` análisis de uso (the seed still shows old example options); `GET …/:deviceId` is not used |
 | Feedback (NPS) | `POST /api/mobile/feedback` | ✅ Profile › «Danos tu opinión» |
@@ -32,7 +32,7 @@ Goal: run everything on a **self-managed VPS** with no third-party backend platf
 5. Frontend talks only to `/api` — ✅.
 6. Deploy to the VPS — ✅ live since 2026-11-28.
 
-Still pending: migrate legacy images (or re-upload them), automatic daily backups and an off-server copy (see `production.md`).
+Still pending: migrate legacy images (or re-upload them), an off-server copy of the backups (daily backups run since 2026-12-02; see `production.md`).
 
 Legacy repos, no longer on disk: `mibauu-backend` (Deno functions, replaced by `app/api`) and `mibauu-mobile` (first app, Expo Router, `services/common/serviceBase.ts`, replaced by `mibauu-mobile-v2`). Older notes and `README.md` may still name them.
 

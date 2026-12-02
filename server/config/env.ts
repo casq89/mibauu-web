@@ -16,13 +16,19 @@ const envSchema = z.object({
   APP_URL: z.string().url().default('http://localhost:3000'),
   UPLOADS_DIR: z.string().default('./storage/uploads'),
 
-  // Wompi (payments). Without the four keys, POST /api/mobile/orders answers 503.
-  // A `pub_test_...` public key uses the sandbox API; `pub_prod_...`, production.
+  // Wompi (payments). WOMPI_ENV picks the key set new payments use: `test` (sandbox, no real
+  // money) or `prod`. Switching = change it and restart. Without the four keys of the active
+  // environment, POST /api/mobile/orders answers 503.
+  WOMPI_ENV: z.enum(['test', 'prod']).default('test'),
   PUB_TEST_KEY: optionalSecret,
   PRV_TEST_KEY: optionalSecret,
   INTEGRITY_TEST_KEY: optionalSecret,
   EVENTS_TEST_KEY: optionalSecret,
-  /** Overrides the API base URL derived from the public key (the tests use a fake server). */
+  PUB_PROD_KEY: optionalSecret,
+  PRV_PROD_KEY: optionalSecret,
+  INTEGRITY_PROD_KEY: optionalSecret,
+  EVENTS_PROD_KEY: optionalSecret,
+  /** Overrides the API base URL of the environment (the tests use a fake server). */
   WOMPI_API_URL: optionalSecret.pipe(z.string().url().optional()),
   WOMPI_CHECKOUT_URL: z.string().url().default('https://checkout.wompi.co/p/'),
   /**

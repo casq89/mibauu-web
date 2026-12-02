@@ -157,6 +157,24 @@ describe('POST /api/webhooks/wompi', () => {
     expect((await dashboardOrder(order.id)).status).toBe('awaiting_payment');
   });
 
+  it('records the Wompi environment of each attempt (the test server runs WOMPI_ENV=test)', async () => {
+    const order = await placeOrder((await createProduct()).id);
+    expect((await dashboardOrder(order.id)).payments).toEqual([
+      expect.objectContaining({ reference: order.payment.reference, environment: 'test' }),
+    ]);
+  });
+
+  it('ignores events of the other Wompi environment, whatever they say', async () => {
+    const order = await placeOrder((await createProduct()).id);
+    const fromProd = await sendWompiEvent(transactionFor(order, 'APPROVED'), {
+      tamper: (event) => {
+        event.environment = 'prod';
+      },
+    });
+    expect(fromProd.status).toBe(200);
+    expect((await dashboardOrder(order.id)).status).toBe('awaiting_payment');
+  });
+
   it('ignores a genuine transaction whose amount does not match the order', async () => {
     const order = await placeOrder((await createProduct()).id);
     const response = await sendWompiEvent(transactionFor(order, 'APPROVED', { amount_in_cents: 100 }));

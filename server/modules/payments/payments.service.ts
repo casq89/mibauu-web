@@ -17,11 +17,14 @@ import {
   type WompiTransaction,
 } from './payments.schemas';
 import {
+  activeWompiEnvironment,
   buildCheckoutUrl,
+  eventEnvironment,
   fetchTransaction,
   fetchTransactionsByReference,
   getWompiConfig,
   isGenuineEvent,
+  type WompiEnvironment,
 } from './wompi';
 
 // Rules:
@@ -106,14 +109,18 @@ export const createAttempt = (tx: Queryable, order: { id: number; total: number 
   if (amountInCents <= 0) throw badRequest('The order total must be greater than zero');
   return paymentsRepository.insert(tx, {
     order_id: order.id,
+    environment: activeWompiEnvironment(),
     reference: newReference(order.id),
     amount_in_cents: amountInCents,
     expires_at: linkExpiry(),
   });
 };
 
+// A link of the other environment (made before WOMPI_ENV changed) is never offered again: the
+// app then asks for a new attempt, made in the active environment.
 const canPayWith = (order: OrderRow, attempt: OrderPaymentRow) =>
   order.status === 'awaiting_payment' &&
+  attempt.environment === activeWompiEnvironment() &&
   attempt.status === 'CREATED' &&
   new Date(attempt.expires_at).getTime() > Date.now();
 
@@ -137,7 +144,7 @@ export const toCustomerOrder = (order: OrderRow) => {
                 redirectUrl: returnUrl(order.id),
                 email: order.email,
                 fullName: `${order.first_name} ${order.last_name}`.trim(),
-              })
+              }, latest.environment)
             : null,
         }
       : null,
@@ -155,8 +162,11 @@ const findCustomerOrder = async (orderId: number) => {
 /**
  * Records a Wompi transaction on its attempt and, when it was approved, marks the order as
  * paid. Safe to call many times with the same transaction (webhook retries, API checks).
+ * Only transactions of the **active** environment count, and only on attempts made in it: after
+ * switching to prod, a sandbox payment can never mark an order as paid.
  */
-export const applyTransaction = async (transaction: WompiTransaction) => {
+export const applyTransaction = async (transaction: WompiTransaction, environment: WompiEnvironment) => {
+  if (environment !== activeWompiEnvironment()) return;
   const orderId = await paymentsRepository.findOrderIdByReference(transaction.reference);
   if (!orderId) return; // not ours (another integration on the same Wompi account)
 
@@ -166,6 +176,14 @@ export const applyTransaction = async (transaction: WompiTransaction) => {
     const attempts = await paymentsRepository.lockByOrder(tx, orderId);
     const attempt = attempts.find((row) => row.reference === transaction.reference);
     if (!orderStatus || !attempt) return null;
+    if (attempt.environment !== environment) {
+      console.warn('[payments] transaction of another Wompi environment ignored', {
+        reference: transaction.reference,
+        attempt: attempt.environment,
+        transaction: environment,
+      });
+      return null;
+    }
 
     if (
       transaction.amount_in_cents !== attempt.amount_in_cents ||
@@ -220,11 +238,12 @@ const decidingTransaction = (transactions: WompiTransaction[]) =>
   transactions.find((transaction) => transaction.status === 'APPROVED') ??
   [...transactions].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')).at(-1);
 
-/** Asks Wompi about the attempts still open (no answer yet, or pending). */
+/** Asks Wompi about the attempts still open (no answer yet, or pending) of the active environment. */
 const reconcileOrder = async (orderId: number) => {
-  for (const reference of await paymentsRepository.findOpenReferences(orderId)) {
-    const transaction = decidingTransaction(await fetchTransactionsByReference(reference));
-    if (transaction) await applyTransaction(transaction);
+  const environment = activeWompiEnvironment();
+  for (const reference of await paymentsRepository.findOpenReferences(orderId, environment)) {
+    const transaction = decidingTransaction(await fetchTransactionsByReference(reference, environment));
+    if (transaction) await applyTransaction(transaction, environment);
   }
 };
 
@@ -247,7 +266,12 @@ const cancelUnpaid = async (orderId: number): Promise<CancelResult> => {
     if (status !== 'awaiting_payment') return { result: 'paid' as const, rows: null };
 
     const attempts = await paymentsRepository.lockByOrder(tx, orderId);
-    if (attempts.some((row) => row.status === 'PENDING' || row.status === 'APPROVED')) {
+    // A pending attempt of the other environment can never be approved now: it does not block.
+    const active = activeWompiEnvironment();
+    const blocking = attempts.some(
+      (row) => row.status === 'APPROVED' || (row.status === 'PENDING' && row.environment === active)
+    );
+    if (blocking) {
       return { result: 'in_progress' as const, rows: null };
     }
     await paymentsRepository.expireCreated(tx, orderId);
@@ -302,11 +326,13 @@ export const paymentsService = {
 
       const attempts = await paymentsRepository.lockByOrder(tx, orderId);
       const latest = attempts.at(-1);
-      if (attempts.some((row) => row.status === 'PENDING')) {
+      const active = activeWompiEnvironment();
+      if (attempts.some((row) => row.status === 'PENDING' && row.environment === active)) {
         throw conflict('A payment is in progress');
       }
       const reusable =
         latest?.status === 'CREATED' &&
+        latest.environment === active &&
         latest.expires_at.getTime() - Date.now() > MIN_LINK_LIFETIME_MS;
       if (reusable) return;
 
@@ -333,12 +359,16 @@ export const paymentsService = {
   handleEvent: async (body: unknown) => {
     const parsed = wompiEventSchema.safeParse(body);
     if (!parsed.success) throw badRequest('Invalid event');
-    if (!isGenuineEvent(parsed.data)) throw badRequest('Invalid signature');
+    // Events of the other environment (e.g. the sandbox dashboard still pointing here after
+    // switching to prod) are acknowledged and ignored: they can never change an order.
+    const environment = eventEnvironment(parsed.data);
+    if (environment !== activeWompiEnvironment()) return;
+    if (!isGenuineEvent(parsed.data, environment)) throw badRequest('Invalid signature');
     if (parsed.data.event !== 'transaction.updated') return;
 
     const transaction = wompiTransactionSchema.safeParse(parsed.data.data.transaction);
     if (!transaction.success) return;
-    await applyTransaction(transaction.data);
+    await applyTransaction(transaction.data, environment);
   },
 
   /**
@@ -348,11 +378,12 @@ export const paymentsService = {
   handleReturn: async (orderId: number, transactionId: string | undefined) => {
     if (transactionId) {
       try {
-        const transaction = await fetchTransaction(transactionId);
+        const environment = activeWompiEnvironment();
+        const transaction = await fetchTransaction(transactionId, environment);
         const owner = transaction
           ? await paymentsRepository.findOrderIdByReference(transaction.reference)
           : null;
-        if (transaction && owner === orderId) await applyTransaction(transaction);
+        if (transaction && owner === orderId) await applyTransaction(transaction, environment);
       } catch (error) {
         console.warn('[payments] could not check the returning transaction', error);
       }

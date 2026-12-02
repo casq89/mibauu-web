@@ -17,6 +17,8 @@ export type OrderItemRow = {
 /** A Wompi payment attempt of an order (dates come as ISO strings from json_build_object). */
 export type OrderPaymentRow = {
   id: number;
+  /** Wompi environment: 'test' (sandbox) or 'prod'. */
+  environment: 'test' | 'prod';
   reference: string;
   status: PaymentStatus;
   amount_in_cents: number;
@@ -71,6 +73,7 @@ const SELECT_ORDERS = `
          COALESCE(
            (SELECT json_agg(json_build_object(
                      'id', p.id,
+                     'environment', p.environment,
                      'reference', p.reference,
                      'status', p.status,
                      'amount_in_cents', p.amount_in_cents,

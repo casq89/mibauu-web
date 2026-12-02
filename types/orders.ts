@@ -32,6 +32,8 @@ export type PaymentStatus =
 /** One Wompi checkout link of an order (a retry after a decline adds another). */
 export type OrderPayment = {
   id: number;
+  /** Wompi environment: 'test' (sandbox, no real money) or 'prod'. */
+  environment: 'test' | 'prod';
   reference: string;
   status: PaymentStatus;
   amount_in_cents: number;

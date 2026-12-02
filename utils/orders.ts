@@ -53,9 +53,12 @@ export const isActiveOrder = (order: Order) =>
 export const approvedPayment = (order: Order) =>
   order.payments.find((payment) => payment.status === 'APPROVED') ?? null;
 
+/** Paid with Wompi's sandbox (test cards): no real money was received, do not ship it. */
+export const isTestPayment = (order: Order) => approvedPayment(order)?.environment === 'test';
+
 /** A cancelled order whose payment was approved: the money must be returned from Wompi. */
 export const needsRefund = (order: Order) =>
-  order.status === 'cancelled' && approvedPayment(order) !== null;
+  order.status === 'cancelled' && approvedPayment(order) !== null && !isTestPayment(order);
 
 export const customerName = (order: Order) => `${order.first_name} ${order.last_name}`.trim();
 

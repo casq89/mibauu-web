@@ -28,20 +28,48 @@ const sameDigest = (a: string, b: string) => {
   return left.length === right.length && timingSafeEqual(left, right);
 };
 
-/** Wompi settings; throws 503 when the keys are missing (payments cannot work). */
-export const getWompiConfig = () => {
+/** `test` = Wompi sandbox (no real money), `prod` = real payments. */
+export type WompiEnvironment = 'test' | 'prod';
+
+/** The environment new payments are created in (`WOMPI_ENV`). */
+export const activeWompiEnvironment = (): WompiEnvironment => getEnv().WOMPI_ENV;
+
+/** Every Wompi key and secret starts with its environment; a mixed-up key must not be used. */
+const KEY_PREFIXES: Record<WompiEnvironment, [string, string, string, string]> = {
+  test: ['pub_test_', 'prv_test_', 'test_integrity_', 'test_events_'],
+  prod: ['pub_prod_', 'prv_prod_', 'prod_integrity_', 'prod_events_'],
+};
+
+/**
+ * Keys of one environment (the active one by default). Throws 503 when they are missing or
+ * belong to the other environment (e.g. a sandbox key in a PROD variable): payments stop
+ * instead of charging with the wrong account.
+ */
+export const getWompiConfig = (environment: WompiEnvironment = activeWompiEnvironment()) => {
   const env = getEnv();
-  const { PUB_TEST_KEY, PRV_TEST_KEY, INTEGRITY_TEST_KEY, EVENTS_TEST_KEY } = env;
-  if (!PUB_TEST_KEY || !PRV_TEST_KEY || !INTEGRITY_TEST_KEY || !EVENTS_TEST_KEY) {
+  const keys =
+    environment === 'prod'
+      ? [env.PUB_PROD_KEY, env.PRV_PROD_KEY, env.INTEGRITY_PROD_KEY, env.EVENTS_PROD_KEY]
+      : [env.PUB_TEST_KEY, env.PRV_TEST_KEY, env.INTEGRITY_TEST_KEY, env.EVENTS_TEST_KEY];
+  const [publicKey, privateKey, integritySecret, eventsSecret] = keys;
+  if (!publicKey || !privateKey || !integritySecret || !eventsSecret) {
     throw serviceUnavailable('Payments are not configured');
   }
-  const sandbox = PUB_TEST_KEY.startsWith('pub_test_');
+  const prefixes = KEY_PREFIXES[environment];
+  if (![publicKey, privateKey, integritySecret, eventsSecret].every((key, i) => key.startsWith(prefixes[i]))) {
+    console.error(`[payments] the Wompi ${environment} keys do not belong to the ${environment} environment`);
+    throw serviceUnavailable('Payments are not configured');
+  }
   return {
-    publicKey: PUB_TEST_KEY,
-    privateKey: PRV_TEST_KEY,
-    integritySecret: INTEGRITY_TEST_KEY,
-    eventsSecret: EVENTS_TEST_KEY,
-    apiUrl: (env.WOMPI_API_URL ?? (sandbox ? SANDBOX_API_URL : PRODUCTION_API_URL)).replace(/\/$/, ''),
+    environment,
+    publicKey,
+    privateKey,
+    integritySecret,
+    eventsSecret,
+    apiUrl: (env.WOMPI_API_URL ?? (environment === 'prod' ? PRODUCTION_API_URL : SANDBOX_API_URL)).replace(
+      /\/$/,
+      ''
+    ),
     checkoutUrl: env.WOMPI_CHECKOUT_URL,
   };
 };
@@ -64,9 +92,9 @@ export type CheckoutLink = {
   fullName: string;
 };
 
-/** URL of Wompi's Web Checkout for one payment attempt. */
-export const buildCheckoutUrl = (link: CheckoutLink) => {
-  const config = getWompiConfig();
+/** URL of Wompi's Web Checkout for one payment attempt (keys of the attempt's environment). */
+export const buildCheckoutUrl = (link: CheckoutLink, environment: WompiEnvironment) => {
+  const config = getWompiConfig(environment);
   const expirationTime = link.expiresAt.toISOString();
   const params = new URLSearchParams({
     'public-key': config.publicKey,
@@ -94,20 +122,24 @@ const valueAt = (data: unknown, path: string) =>
     return undefined;
   }, data);
 
+/** The environment an event says it comes from (`test` / `prod`); the active one if absent. */
+export const eventEnvironment = (event: WompiEvent): WompiEnvironment =>
+  event.environment === 'prod' ? 'prod' : event.environment === 'test' ? 'test' : activeWompiEnvironment();
+
 /**
  * An event is genuine when its checksum is the SHA-256 of the values of the listed
- * properties, then the timestamp, then the events secret.
+ * properties, then the timestamp, then the events secret of its environment.
  */
-export const isGenuineEvent = (event: WompiEvent) => {
-  const { eventsSecret } = getWompiConfig();
+export const isGenuineEvent = (event: WompiEvent, environment: WompiEnvironment) => {
+  const { eventsSecret } = getWompiConfig(environment);
   const values = event.signature.properties.map((path) => valueAt(event.data, path));
   if (values.some((value) => value === undefined || value === null)) return false;
   const expected = sha256(`${values.join('')}${event.timestamp}${eventsSecret}`);
   return sameDigest(expected, event.signature.checksum);
 };
 
-const request = async (path: string, auth: boolean) => {
-  const config = getWompiConfig();
+const request = async (path: string, auth: boolean, environment: WompiEnvironment) => {
+  const config = getWompiConfig(environment);
   const response = await fetch(`${config.apiUrl}${path}`, {
     headers: auth ? { Authorization: `Bearer ${config.privateKey}` } : undefined,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -125,13 +157,20 @@ const parseTransactions = (values: unknown[]) =>
   });
 
 /** One transaction by its Wompi id, or null if Wompi does not know it. */
-export const fetchTransaction = async (id: string): Promise<WompiTransaction | null> => {
-  const body = await request(`/transactions/${encodeURIComponent(id)}`, false);
+export const fetchTransaction = async (
+  id: string,
+  environment: WompiEnvironment
+): Promise<WompiTransaction | null> => {
+  const body = await request(`/transactions/${encodeURIComponent(id)}`, false, environment);
   return body ? (parseTransactions([body.data])[0] ?? null) : null;
 };
 
 /** Every transaction made with a reference (a customer may retry inside the checkout). */
-export const fetchTransactionsByReference = async (reference: string) => {
-  const body = await request(`/transactions?reference=${encodeURIComponent(reference)}`, true);
+export const fetchTransactionsByReference = async (reference: string, environment: WompiEnvironment) => {
+  const body = await request(
+    `/transactions?reference=${encodeURIComponent(reference)}`,
+    true,
+    environment
+  );
   return Array.isArray(body?.data) ? parseTransactions(body.data) : [];
 };
