@@ -2,6 +2,9 @@
 
 Read before adding or changing any route under `app/api/`, a response shape, a status code, or the SSE stream. This file is the **source of truth of the contract** the mobile app uses (`../mibauu-mobile-v2/docs/claude/backend-contract.md` keeps a summary).
 
+
+Postman: `docs/postman/` has the collection (`mibauu-api.postman_collection.json`) and the local / production environments; keep them in step with this file when an endpoint changes.
+
 ## Contract rules
 
 - Success → `{ data: ... }`, error → `{ error: string }` in English (the dashboard reads `error.response.data.error` in `utils/requests.ts`). Exception kept from legacy: login returns `{ token, user }` unwrapped.
@@ -29,19 +32,19 @@ Read before adding or changing any route under `app/api/`, a response shape, a s
 | `/api/mobile/products[/:id]` | GET | no | `enable` and `stock > 0`, filters `?promotion=true\|false&category_id=n`. The legacy stock PUT was removed (405): stock changes only through orders |
 | `/api/mobile/categories[/:id]` | GET | no | enabled only |
 | `/api/mobile/offers` | GET | no | enabled only |
-| `/api/mobile/consents` | POST | no | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }` |
-| `/api/mobile/consents/:deviceId` | GET | no | |
-| `/api/mobile/orders` | POST | no | JSON `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }` → 201 `[order]` with status `awaiting_payment`, `payment: { reference, status, payment_method_type, expires_at, checkout_url }` and `access_token` (returned only here). 409 stock, 400 unavailable product, **503** without Wompi keys |
+| `/api/mobile/consents` | POST | optional token | upsert by `device_id`: `{ device_id, consent_options: [{ id, name, description, enable }] }`. `GET /api/mobile/consents/:deviceId` was **removed** (2026-12-02): it exposed any install's consents to whoever knew its id and the app never used it (404 now) |
+| `/api/mobile/me` | GET, PUT | **customer token** | the signed-in customer (Firebase token, anonymous at first): GET → `[{ id, email, display_name, is_anonymous, created_at }]`; PUT `{ display_name (1–100) }` → same. 401 without a valid token (see "Customer tokens" in `backend.md`) |
+| `/api/mobile/orders` | POST | optional token | JSON `{ device_id, first_name, last_name?, email, phone, address, city, notes?, items: [{ product_id, quantity }] }` → 201 `[order]` with status `awaiting_payment`, `payment: { reference, status, payment_method_type, expires_at, checkout_url }` and `access_token` (returned only here). 409 stock, 400 unavailable product, **503** without Wompi keys |
 | `/api/mobile/orders/:id` | GET | order token | header `X-Order-Token` → `[order]` with its latest `payment` (asks Wompi while unpaid); 404 `Order not found` for an unknown id or a wrong token |
 | `/api/mobile/orders/:id/payments` | POST | order token | new checkout link for an unpaid order → 201 `[order]`; 409 `A payment is in progress` / `The order is not awaiting payment` |
 | `/api/mobile/orders/:id/cancel` | POST | order token | cancels an unpaid order (stock back) → `[order]`; 409 `The order is already paid` / `A payment is in progress` |
 | `/api/mobile/orders/events` | GET | no | **SSE** `?device_id=…` (see below). Errors are JSON `{ error }` (400 without `device_id`) |
 | `/api/mobile/payments/return` | GET | no | Wompi's `redirect-url` (`?order_id=n`, Wompi adds `id`): checks the transaction with Wompi, then 302 to `MOBILE_PAYMENT_RETURN_URL?order_id=n` (the app's deep link) |
 | `/api/webhooks/wompi` | POST | signed | Wompi events; checksum checked (400 `Invalid signature`), `transaction.updated` applied → `{ data: { received: true } }` |
-| `/api/mobile/feedback` | POST | no | JSON `{ device_id, survey_id, survey_version, trigger?, nps_score (0–10), answers?: [{ question_id, value: string \| number \| string[] }] (≤ 10), comment? (≤ 500), app_version?, platform? }` → 201 `[feedback]` (status `new`); **429** if the device answered the same survey in the last 24 h |
-| `/api/mobile/pets` | GET, POST | no | GET `?device_id=` → the device's pets (oldest first, `[]` if none; 400 without it). POST JSON `{ device_id, name, species: 'dog' \| 'cat' \| 'other', breed?, age_years? (0–40 or null) }` → 201 `[pet]`; **409** at 20 pets |
+| `/api/mobile/feedback` | POST | optional token | JSON `{ device_id, survey_id, survey_version, trigger?, nps_score (0–10), answers?: [{ question_id, value: string \| number \| string[] }] (≤ 10), comment? (≤ 500), app_version?, platform? }` → 201 `[feedback]` (status `new`); **429** if the device answered the same survey in the last 24 h |
+| `/api/mobile/pets` | GET, POST | no (POST: optional token) | GET `?device_id=` → the device's pets (oldest first, `[]` if none; 400 without it). POST JSON `{ device_id, name, species: 'dog' \| 'cat' \| 'other', breed?, age_years? (0–40 or null) }` → 201 `[pet]`; **409** at 20 pets |
 | `/api/mobile/pets/:id` | PUT, DELETE | no | PUT: same body as POST, replaces every field → `[pet]`. DELETE `?device_id=` → `[pet]`. **404** if the pet does not exist or belongs to another device |
-| `/api/mobile/contact` | POST | no | contact form: JSON `{ device_id, name (≤ 100), email, phone? (≤ 30), message (≤ 2000), app_version?, platform? }` → 201 `[contact_message]` (`email_status: 'sent'`). The server emails it to `CONTACT_EMAIL_TO` (**no recipient field**: the app cannot choose it) with the customer as reply-to. **429** at 3 messages per device in 24 h, **502** if the email provider fails (retrying is fine), **503** without email configured |
+| `/api/mobile/contact` | POST | optional token | contact form: JSON `{ device_id, name (≤ 100), email, phone? (≤ 30), message (≤ 2000), app_version?, platform? }` → 201 `[contact_message]` (`email_status: 'sent'`). The server emails it to `CONTACT_EMAIL_TO` (**no recipient field**: the app cannot choose it) with the customer as reply-to. **429** at 3 messages per device in 24 h, **502** if the email provider fails (retrying is fine), **503** without email configured |
 | `/api/images/:name` | GET | no | serves stored images (immutable cache) |
 
 ## Order events (SSE)

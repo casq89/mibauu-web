@@ -1,5 +1,6 @@
 import 'server-only';
 import { query, type Queryable } from '@/server/db/pool';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import type { PetInput, PetSpecies } from './pets.schemas';
 
 export type PetRow = {
@@ -33,12 +34,12 @@ export const petsRepository = {
     return row.count;
   },
 
-  insert: (tx: Queryable, input: PetInput) =>
+  insert: (tx: Queryable, input: WithCustomer<PetInput>) =>
     tx<PetRow>(
-      `INSERT INTO pet (device_id, name, species, breed, age_years)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO pet (device_id, name, species, breed, age_years, customer_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`,
-      [input.device_id, input.name, input.species, input.breed, input.age_years]
+      [input.device_id, input.name, input.species, input.breed, input.age_years, input.customer_id ?? null]
     ),
 
   /** Only the owner device can change it: no row for another device. */

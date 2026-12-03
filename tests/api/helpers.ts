@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import { importJWK, SignJWT } from 'jose';
 import { expect, inject } from 'vitest';
-import { ADMIN, FAKE_WOMPI, FAKE_WOMPI_PORT } from './fixtures';
+import { ADMIN, FAKE_FIREBASE, FAKE_WOMPI, FAKE_WOMPI_PORT } from './fixtures';
 
 export const baseUrl = inject('apiBaseUrl');
+
+const firebasePrivateJwk = inject('firebasePrivateJwk');
 
 type RequestOptions = {
   method?: string;
@@ -177,4 +180,47 @@ export const expectUnauthorized = async (path: string, method = 'GET') => {
 
   const invalid = await api(path, { method, token: 'not-a-real-token' });
   expect(invalid.status).toBe(401);
+};
+
+type FirebaseTokenOptions = {
+  uid?: string;
+  /** Anonymous by default (the app's first session); with `email` it is an account. */
+  email?: string;
+  name?: string;
+  provider?: string;
+  projectId?: string;
+  /** Seconds from now; negative = already expired. */
+  expiresIn?: number;
+  /** Sign with a key the server does not know. */
+  signWith?: CryptoKey;
+};
+
+/** A Firebase ID token the way Google issues them, signed with the test key (or `signWith`). */
+export const firebaseToken = async ({
+  uid = 'uid-anonymous',
+  email,
+  name,
+  provider,
+  projectId = FAKE_FIREBASE.projectId,
+  expiresIn = 3600,
+  signWith,
+}: FirebaseTokenOptions = {}) => {
+  const key = signWith ?? (await importJWK(firebasePrivateJwk, 'RS256'));
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({
+    ...(email ? { email, email_verified: true } : {}),
+    ...(name ? { name } : {}),
+    auth_time: now - 10,
+    firebase: {
+      identities: email ? { email: [email] } : {},
+      sign_in_provider: provider ?? (email ? 'password' : 'anonymous'),
+    },
+  })
+    .setProtectedHeader({ alg: 'RS256', kid: FAKE_FIREBASE.keyId })
+    .setIssuer(`https://securetoken.google.com/${projectId}`)
+    .setAudience(projectId)
+    .setSubject(uid)
+    .setIssuedAt(now - 10)
+    .setExpirationTime(now + expiresIn)
+    .sign(key);
 };

@@ -59,23 +59,19 @@ describe('POST /api/mobile/consents (public)', () => {
   });
 });
 
-describe('GET /api/mobile/consents/:deviceId (public)', () => {
-  it('returns the consents of a device, or an empty array', async () => {
+describe('GET /api/mobile/consents/:deviceId', () => {
+  // Removed 2026-12-02: it exposed the consents of any install to whoever knew its device id,
+  // and the app never used it (the answers live on the device).
+  it('no longer exists', async () => {
     await api('/api/mobile/consents', {
       method: 'POST',
       json: { device_id: 'device-read', consent_options: options(true) },
     });
 
-    const found = await api('/api/mobile/consents/device-read');
-    expect(found.status).toBe(200);
-    expect(found.body.data).toEqual([
-      expect.objectContaining({ device_id: 'device-read', consent_options: options(true) }),
-    ]);
+    const { status } = await api('/api/mobile/consents/device-read');
 
-    const missing = await api('/api/mobile/consents/unknown-device');
-    expect(missing.body.data).toEqual([]);
+    expect(status).toBe(404);
   });
-
 });
 
 describe('/api/consents (admin)', () => {

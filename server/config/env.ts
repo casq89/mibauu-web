@@ -16,6 +16,12 @@ const envSchema = z.object({
   APP_URL: z.string().url().default('http://localhost:3000'),
   UPLOADS_DIR: z.string().default('./storage/uploads'),
 
+  // Firebase Auth: customers of the mobile app sign in with Firebase (anonymous at first). The
+  // server only checks their ID tokens against Google's public keys: no service account needed.
+  FIREBASE_PROJECT_ID: z.string().min(1).default('mibauu'),
+  /** Overrides the URL of Google's public keys (the tests use a fake server). */
+  FIREBASE_JWKS_URL: optionalSecret.pipe(z.string().url().optional()),
+
   // Wompi (payments). WOMPI_ENV picks the key set new payments use: `test` (sandbox, no real
   // money) or `prod`. Switching = change it and restart. Without the four keys of the active
   // environment, POST /api/mobile/orders answers 503.

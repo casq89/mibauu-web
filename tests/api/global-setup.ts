@@ -11,6 +11,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { exportJWK, generateKeyPair } from 'jose';
 import { Client } from 'pg';
 import type { TestProject } from 'vitest/node';
 import { hashPassword } from '../../server/auth/password';
@@ -18,6 +19,8 @@ import {
   ADMIN,
   DEFAULT_TEST_DATABASE_URL,
   DISABLED_ADMIN,
+  FAKE_FIREBASE,
+  FAKE_FIREBASE_PORT,
   FAKE_RESEND,
   FAKE_RESEND_PORT,
   FAKE_WOMPI,
@@ -27,6 +30,7 @@ import {
   TEST_RETURN_URL,
   TEST_UPLOADS_DIR,
 } from './fixtures';
+import { startFakeFirebase } from './fake-firebase';
 import { startFakeResend } from './fake-resend';
 import { startFakeWompi } from './fake-wompi';
 
@@ -149,6 +153,8 @@ export default async function setup(project: TestProject) {
         RESEND_API_URL: `http://localhost:${FAKE_RESEND_PORT}`,
         EMAIL_FROM: FAKE_RESEND.from,
         CONTACT_EMAIL_TO: FAKE_RESEND.contactTo,
+        FIREBASE_PROJECT_ID: FAKE_FIREBASE.projectId,
+        FIREBASE_JWKS_URL: `http://localhost:${FAKE_FIREBASE_PORT}/jwks`,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -159,21 +165,29 @@ export default async function setup(project: TestProject) {
   const wompi = await startFakeWompi();
   const resend = await startFakeResend();
 
+  // A key pair per run: the fake serves the public half, the tests sign tokens with the private one.
+  const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
+  const publicJwk = { ...(await exportJWK(publicKey)), kid: FAKE_FIREBASE.keyId, alg: 'RS256', use: 'sig' };
+  const firebase = await startFakeFirebase(publicJwk);
+
   try {
     await waitForServer(baseUrl, server);
   } catch (error) {
     stopServer(server);
     wompi.close();
     resend.close();
+    firebase.close();
     throw error;
   }
 
   project.provide('apiBaseUrl', baseUrl);
+  project.provide('firebasePrivateJwk', await exportJWK(privateKey));
 
   return async () => {
     stopServer(server);
     wompi.close();
     resend.close();
+    firebase.close();
     await rm(path.join(ROOT, TEST_UPLOADS_DIR), { recursive: true, force: true });
   };
 }

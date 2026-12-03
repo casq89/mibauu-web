@@ -1,5 +1,6 @@
 import 'server-only';
 import { query, type Queryable } from '@/server/db/pool';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import type { ContactEmailStatus, CreateContactMessageInput } from './contact.schemas';
 
 export type ContactMessageRow = {
@@ -36,10 +37,10 @@ export const contactRepository = {
     return rows[0].count;
   },
 
-  insert: (tx: Queryable, input: CreateContactMessageInput) =>
+  insert: (tx: Queryable, input: WithCustomer<CreateContactMessageInput>) =>
     tx<ContactMessageRow>(
-      `INSERT INTO contact_message (device_id, name, email, phone, message, app_version, platform)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO contact_message (device_id, name, email, phone, message, app_version, platform, customer_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
       [
         input.device_id,
@@ -49,6 +50,7 @@ export const contactRepository = {
         input.message,
         input.app_version,
         input.platform,
+        input.customer_id ?? null,
       ]
     ),
 

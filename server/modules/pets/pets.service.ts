@@ -1,6 +1,7 @@
 import 'server-only';
 import { withTransaction } from '@/server/db/pool';
 import { conflict, notFound } from '@/server/http/errors';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import { petsRepository } from './pets.repository';
 import { MAX_PETS_PER_DEVICE, type PetInput } from './pets.schemas';
 
@@ -13,7 +14,7 @@ export const petsService = {
 
   listForDevice: (deviceId: string) => petsRepository.findByDevice(deviceId),
 
-  create: (input: PetInput) =>
+  create: (input: WithCustomer<PetInput>) =>
     withTransaction(async (tx) => {
       await petsRepository.lockDevice(tx, input.device_id);
       if ((await petsRepository.countByDevice(tx, input.device_id)) >= MAX_PETS_PER_DEVICE) {

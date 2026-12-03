@@ -2,6 +2,7 @@ import 'server-only';
 import { getEnv } from '@/server/config/env';
 import { withTransaction } from '@/server/db/pool';
 import { badGateway, serviceUnavailable, tooManyRequests } from '@/server/http/errors';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import { escapeHtml, isEmailConfigured, sendEmail } from '@/server/modules/email/email.service';
 import { contactRepository, type ContactMessageRow } from './contact.repository';
 import {
@@ -50,7 +51,7 @@ export const contactService = {
    * 503 without email configured (nothing stored); 429 over the per-device limit; 502 if
    * Resend fails (kept as `failed`, which does not count towards the limit).
    */
-  create: async (input: CreateContactMessageInput) => {
+  create: async (input: WithCustomer<CreateContactMessageInput>) => {
     if (!isEmailConfigured()) throw serviceUnavailable('Email is not configured');
 
     const [row] = await withTransaction(async (tx) => {

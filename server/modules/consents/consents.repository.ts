@@ -1,5 +1,6 @@
 import 'server-only';
 import { query } from '@/server/db/pool';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import type { UpsertConsentInput } from './consents.schemas';
 
 export type ConsentRow = {
@@ -16,20 +17,16 @@ export const consentsRepository = {
   findById: (id: number) =>
     query<ConsentRow>(`SELECT * FROM consent WHERE id = $1`, [id]),
 
-  findByDeviceId: (deviceId: string) =>
+  // A request without a customer (guest, older app) never unlinks one already set.
+  upsert: (input: WithCustomer<UpsertConsentInput>) =>
     query<ConsentRow>(
-      `SELECT * FROM consent WHERE device_id = $1 ORDER BY id ASC`,
-      [deviceId]
-    ),
-
-  upsert: (input: UpsertConsentInput) =>
-    query<ConsentRow>(
-      `INSERT INTO consent (device_id, consent_options)
-       VALUES ($1, $2::jsonb)
+      `INSERT INTO consent (device_id, consent_options, customer_id)
+       VALUES ($1, $2::jsonb, $3)
        ON CONFLICT (device_id) DO UPDATE
          SET consent_options = EXCLUDED.consent_options,
+             customer_id = COALESCE(EXCLUDED.customer_id, consent.customer_id),
              updated_at = now()
        RETURNING *`,
-      [input.device_id, JSON.stringify(input.consent_options)]
+      [input.device_id, JSON.stringify(input.consent_options), input.customer_id ?? null]
     ),
 };

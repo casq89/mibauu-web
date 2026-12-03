@@ -1,0 +1,1216 @@
+{
+  "info": {
+    "_postman_id": "844dbc6a-07a6-573f-b4fd-976566fe9b32",
+    "name": "mibauu API (app móvil y dashboard)",
+    "description": "Endpoints de mibauu-web que usa la app móvil, con los nuevos de clientes (Firebase Auth, 2026-12-02).\n\n**Orden sugerido**: carpeta 0 (token) → 1 (cliente) → 5 (catálogo, llena `productId`) → 2 (pedido) → resto.\n\nContrato completo: `docs/claude/api.md` del repo. Los errores son `{ \"error\": \"...\" }` en inglés; los éxitos, `{ \"data\": ... }` (los de un solo registro son arreglos).\n\n**Novedades**: `GET/PUT /api/mobile/me` (token obligatorio); `POST` de pedidos, mascotas, consentimientos, opiniones y contacto aceptan token opcional; `GET /api/mobile/consents/:deviceId` eliminado (404).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Obtener un token de Firebase (pruebas)",
+      "description": "Para probar los endpoints de cliente sin la app. Necesitas `firebaseApiKey`: el valor `API_KEY` de tu `GoogleService-Info.plist` (no lo guardes en el repo). Los tokens duran 1 hora. Con `mibauu-test` (proyecto de los tests) estos tokens no sirven: el servidor verifica contra el proyecto `mibauu`.",
+      "item": [
+        {
+          "name": "Sesión anónima (como la que abre la app sola)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Ios-Bundle-Identifier",
+                "value": "com.mibauu.mobile"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={{firebaseApiKey}}",
+              "protocol": "https",
+              "host": [
+                "identitytoolkit",
+                "googleapis",
+                "com"
+              ],
+              "path": [
+                "v1",
+                "accounts:signUp"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{firebaseApiKey}}"
+                }
+              ]
+            },
+            "description": "Crea un usuario anónimo en Firebase y guarda su `idToken` en `firebaseToken`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"returnSecureToken\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set('firebaseToken', data.idToken);",
+                  "pm.collectionVariables.set('firebaseRefreshToken', data.refreshToken);",
+                  "pm.test('Trae idToken', () => pm.expect(data.idToken).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Entrar con correo y contraseña",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Ios-Bundle-Identifier",
+                "value": "com.mibauu.mobile"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={{firebaseApiKey}}",
+              "protocol": "https",
+              "host": [
+                "identitytoolkit",
+                "googleapis",
+                "com"
+              ],
+              "path": [
+                "v1",
+                "accounts:signInWithPassword"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{firebaseApiKey}}"
+                }
+              ]
+            },
+            "description": "Para una cuenta ya creada en la app. Guarda el `idToken` en `firebaseToken`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ana@correo.com\",\n  \"password\": \"abcdefg1\",\n  \"returnSecureToken\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set('firebaseToken', data.idToken);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Cliente (token de Firebase) — NUEVO",
+      "description": "El cliente de la app (anónimo al principio, cuenta después; el `uid` no cambia al crear la cuenta). **Token obligatorio**: `Authorization: Bearer {{firebaseToken}}`. 401 `Missing access token` sin token, 401 `Invalid or expired access token` si es inválido, vencido, de otro proyecto o el token del dashboard; 503 si el servidor no puede pedirle las claves a Google.",
+      "item": [
+        {
+          "name": "Mi cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "me"
+              ]
+            },
+            "description": "→ `{ data: [{ id, email, display_name, is_anonymous, created_at }] }`. Crea al cliente en la primera petición de un `uid`. `email` e `is_anonymous` siguen al token; `display_name` viene del token solo al crear el cliente.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{firebaseToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json().data[0];",
+                  "pm.collectionVariables.set('customerId', c.id);",
+                  "pm.test('Forma del cliente', () => pm.expect(Object.keys(c).sort()).to.eql(['created_at','display_name','email','id','is_anonymous']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar mi nombre",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "me"
+              ]
+            },
+            "description": "`display_name`: 1 a 100 caracteres, sin espacios sobrantes. 400 `display_name: ...` si no cumple.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"display_name\": \"Ana Pérez\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{firebaseToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Nombre guardado', () => pm.expect(pm.response.json().data[0].display_name).to.eql('Ana Pérez'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mi cliente sin token (debe dar 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "me"
+              ]
+            },
+            "description": "Comprobación: sin `Authorization` responde 401.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Pedidos y pagos",
+      "description": "El pedido se crea como `awaiting_payment` con su enlace de Wompi. `access_token` llega **solo** en la respuesta del POST y se pide después en `X-Order-Token`. Los tests de esta carpeta guardan `orderId` y `orderToken`.",
+      "item": [
+        {
+          "name": "Crear pedido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{firebaseToken}}",
+                "description": "Desactívalo para probar como invitado.",
+                "disabled": false
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "orders"
+              ]
+            },
+            "description": "Crea el pedido, reserva el stock y devuelve `[order]` con `payment.checkout_url` y `access_token`. 409 sin stock, 400 producto no disponible, 503 sin llaves de Wompi.\n\n**Token opcional.** Con el header `Authorization: Bearer {{firebaseToken}}` activado, lo que se guarda queda ligado al cliente (`customer_id`); sin él (header desactivado) funciona como invitado. Un token enviado pero inválido o vencido responde **401** y no se guarda nada.\n\n**Antes**: pon en `productId` el id de un producto activo con stock.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{deviceId}}\",\n  \"first_name\": \"Ana\",\n  \"last_name\": \"Pérez\",\n  \"email\": \"ana@correo.com\",\n  \"phone\": \"3001234567\",\n  \"address\": \"Calle 1 # 2-3\",\n  \"city\": \"Bogotá\",\n  \"notes\": \"\",\n  \"items\": [\n    {\n      \"product_id\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const o = pm.response.json().data[0];",
+                  "pm.collectionVariables.set('orderId', o.id);",
+                  "pm.collectionVariables.set('orderToken', o.access_token);",
+                  "pm.test('Empieza esperando el pago', () => pm.expect(o.status).to.eql('awaiting_payment'));",
+                  "pm.test('Trae el token del pedido', () => pm.expect(o.access_token).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver un pedido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Order-Token",
+                "value": "{{orderToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "orders",
+                "{{orderId}}"
+              ]
+            },
+            "description": "Pregunta a Wompi mientras no esté pagado. 404 `Order not found` con un id desconocido o un token equivocado.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nuevo enlace de pago",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Order-Token",
+                "value": "{{orderToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/orders/{{orderId}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "orders",
+                "{{orderId}}",
+                "payments"
+              ]
+            },
+            "description": "Para un pedido sin pagar (por ejemplo, tras un pago rechazado). 409 `A payment is in progress` / `The order is not awaiting payment`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar un pedido sin pagar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Order-Token",
+                "value": "{{orderToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/orders/{{orderId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "orders",
+                "{{orderId}}",
+                "cancel"
+              ]
+            },
+            "description": "Devuelve el stock. 409 `The order is already paid` / `A payment is in progress`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Estado de mis pedidos en vivo (SSE)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/orders/events?device_id={{deviceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "orders",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{deviceId}}"
+                }
+              ]
+            },
+            "description": "Conexión abierta (`text/event-stream`): primero un `snapshot` con los pedidos del dispositivo, luego un evento `order` por cada cambio, y `: ping` cada 25 s. Solo trae `id`, `status` y `updated_at`. 400 sin `device_id`. En Postman, abre la pestaña de eventos del stream.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Mascotas",
+      "description": "Las mascotas son del dispositivo (`device_id`) por ahora; con token, el `POST` además las liga al cliente.",
+      "item": [
+        {
+          "name": "Listar mascotas del dispositivo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/pets?device_id={{deviceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "pets"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{deviceId}}"
+                }
+              ]
+            },
+            "description": "Más antigua primero; `[]` si no hay. 400 sin `device_id`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Agregar mascota",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{firebaseToken}}",
+                "description": "Desactívalo para probar como invitado.",
+                "disabled": false
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/pets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "pets"
+              ]
+            },
+            "description": "`species`: `dog` | `cat` | `other`. `age_years`: 0–40 o `null`. 409 al llegar a 20 mascotas por dispositivo.\n\n**Token opcional.** Con el header `Authorization: Bearer {{firebaseToken}}` activado, lo que se guarda queda ligado al cliente (`customer_id`); sin él (header desactivado) funciona como invitado. Un token enviado pero inválido o vencido responde **401** y no se guarda nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{deviceId}}\",\n  \"name\": \"Luna\",\n  \"species\": \"cat\",\n  \"breed\": \"Criollo\",\n  \"age_years\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('petId', pm.response.json().data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar mascota",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/pets/{{petId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "pets",
+                "{{petId}}"
+              ]
+            },
+            "description": "Reemplaza todos los campos. 404 si no existe o es de otro dispositivo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{deviceId}}\",\n  \"name\": \"Luna\",\n  \"species\": \"cat\",\n  \"breed\": \"Criollo\",\n  \"age_years\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar mascota",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/pets/{{petId}}?device_id={{deviceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "pets",
+                "{{petId}}"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{deviceId}}"
+                }
+              ]
+            },
+            "description": "404 si no existe o es de otro dispositivo.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Consentimientos, opiniones y contacto",
+      "description": "Los tres aceptan el token del cliente de forma opcional (lo ligan al cliente).",
+      "item": [
+        {
+          "name": "Guardar consentimientos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{firebaseToken}}",
+                "description": "Desactívalo para probar como invitado.",
+                "disabled": false
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "consents"
+              ]
+            },
+            "description": "Upsert por `device_id`. **`GET /api/mobile/consents/:deviceId` se eliminó (2026-12-02): responde 404.**\n\n**Token opcional.** Con el header `Authorization: Bearer {{firebaseToken}}` activado, lo que se guarda queda ligado al cliente (`customer_id`); sin él (header desactivado) funciona como invitado. Un token enviado pero inválido o vencido responde **401** y no se guarda nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{deviceId}}\",\n  \"consent_options\": [\n    {\n      \"id\": 1,\n      \"name\": \"Tratamiento de datos personales\",\n      \"description\": \"Autorizo el tratamiento de mis datos\",\n      \"enable\": true\n    },\n    {\n      \"id\": 3,\n      \"name\": \"Análisis de uso\",\n      \"description\": \"Datos anónimos de uso\",\n      \"enable\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consentimientos por dispositivo (eliminado, debe dar 404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/consents/{{deviceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "consents",
+                "{{deviceId}}"
+              ]
+            },
+            "description": "Comprobación de que la ruta ya no existe.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enviar opinión (NPS)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{firebaseToken}}",
+                "description": "Desactívalo para probar como invitado.",
+                "disabled": false
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/feedback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "feedback"
+              ]
+            },
+            "description": "Una respuesta por dispositivo y encuesta cada 24 h (**429** si se repite).\n\n**Token opcional.** Con el header `Authorization: Bearer {{firebaseToken}}` activado, lo que se guarda queda ligado al cliente (`customer_id`); sin él (header desactivado) funciona como invitado. Un token enviado pero inválido o vencido responde **401** y no se guarda nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{deviceId}}\",\n  \"survey_id\": \"app_nps\",\n  \"survey_version\": 1,\n  \"trigger\": \"profile\",\n  \"nps_score\": 9,\n  \"answers\": [\n    {\n      \"question_id\": \"reasons\",\n      \"value\": [\n        \"catalog\",\n        \"prices\"\n      ]\n    }\n  ],\n  \"comment\": \"Muy buena tienda\",\n  \"app_version\": \"1.0.0\",\n  \"platform\": \"ios\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enviar mensaje de contacto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{firebaseToken}}",
+                "description": "Desactívalo para probar como invitado.",
+                "disabled": false
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/contact",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "contact"
+              ]
+            },
+            "description": "Envía un correo a la tienda (destinatario fijo en el servidor). **429** a los 3 mensajes por dispositivo en 24 h; 502 si falla el proveedor de correo; 503 sin correo configurado.\n\n**Token opcional.** Con el header `Authorization: Bearer {{firebaseToken}}` activado, lo que se guarda queda ligado al cliente (`customer_id`); sin él (header desactivado) funciona como invitado. Un token enviado pero inválido o vencido responde **401** y no se guarda nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{deviceId}}\",\n  \"name\": \"Ana Pérez\",\n  \"email\": \"ana@correo.com\",\n  \"phone\": \"3001234567\",\n  \"message\": \"Hola, tengo una pregunta sobre un pedido.\",\n  \"app_version\": \"1.0.0\",\n  \"platform\": \"ios\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Catálogo (público)",
+      "description": "Sin autenticación. Solo registros activos; los productos además con `stock > 0`.",
+      "item": [
+        {
+          "name": "Productos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/products?promotion=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "promotion",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Filtros: `promotion=true|false`, `category_id=n`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const first = pm.response.json().data[0];",
+                  "if (first) pm.collectionVariables.set('productId', first.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Un producto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Devuelve un arreglo; `[]` si no existe.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Categorías",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "categories"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ofertas (banner)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "offers"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Dashboard (personal de la tienda)",
+      "description": "Token HS256 propio del dashboard (`admin_user`); **no** es el de Firebase y no se aceptan entre sí.",
+      "item": [
+        {
+          "name": "Login del dashboard",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Guarda el token en `dashboardToken`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@mibauu.com\",\n  \"password\": \"<tu contraseña>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('dashboardToken', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedidos (dashboard)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "Con token del dashboard. Con un token de Firebase responde 401.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{dashboardToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar estado de un pedido",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderId}}"
+              ]
+            },
+            "description": "`status`: `pending` → `confirmed` → `shipped` → `delivered`, o `cancelled`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"confirmed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{dashboardToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "description": "Sin barra final ni /api. Producción: https://mibauu.com"
+    },
+    {
+      "key": "deviceId",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "description": "UUID de la instalación (en la app: Perfil > Desarrollador). Cámbialo para simular otro dispositivo."
+    },
+    {
+      "key": "firebaseApiKey",
+      "value": "",
+      "description": "API_KEY de tu GoogleService-Info.plist (solo para la carpeta 0)."
+    },
+    {
+      "key": "firebaseToken",
+      "value": "",
+      "description": "ID token de Firebase del cliente (carpeta 0). Dura 1 hora."
+    },
+    {
+      "key": "firebaseRefreshToken",
+      "value": "",
+      "description": ""
+    },
+    {
+      "key": "dashboardToken",
+      "value": "",
+      "description": "Token del dashboard (carpeta 6)."
+    },
+    {
+      "key": "productId",
+      "value": "",
+      "description": "Se llena al listar productos."
+    },
+    {
+      "key": "orderId",
+      "value": "",
+      "description": "Se llena al crear un pedido."
+    },
+    {
+      "key": "orderToken",
+      "value": "",
+      "description": "Se llena al crear un pedido (X-Order-Token)."
+    },
+    {
+      "key": "petId",
+      "value": "",
+      "description": "Se llena al agregar una mascota."
+    },
+    {
+      "key": "customerId",
+      "value": "",
+      "description": "Se llena con GET /me."
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 // Shared constants between the global setup (main process) and the test files.
+import type { JWK } from 'jose';
 
 export const TEST_PORT = 3100;
 
@@ -36,11 +37,20 @@ export const FAKE_RESEND = {
   contactTo: 'contacto@mibauu.test',
 };
 
+/**
+ * Fake of Google's public keys (tests/api/fake-firebase.ts): the test server verifies customers'
+ * Firebase tokens against it, and the tests sign them with the key pair the global setup makes.
+ */
+export const FAKE_FIREBASE_PORT = 3103;
+export const FAKE_FIREBASE = { projectId: 'mibauu-test', keyId: 'test-key-1' };
+
 /** Deep link the payment return route redirects to in the tests. */
 export const TEST_RETURN_URL = 'mibauu://checkout/result';
 
 declare module 'vitest' {
   export interface ProvidedContext {
     apiBaseUrl: string;
+    /** Private key the tests sign Firebase tokens with (the fake serves its public half). */
+    firebasePrivateJwk: JWK;
   }
 }

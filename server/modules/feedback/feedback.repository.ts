@@ -1,5 +1,6 @@
 import 'server-only';
 import { query, type Queryable } from '@/server/db/pool';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import type { CreateFeedbackInput, FeedbackStatus } from './feedback.schemas';
 
 export type FeedbackRow = {
@@ -41,11 +42,12 @@ export const feedbackRepository = {
     return rows.length > 0;
   },
 
-  insert: (tx: Queryable, input: CreateFeedbackInput) =>
+  insert: (tx: Queryable, input: WithCustomer<CreateFeedbackInput>) =>
     tx<FeedbackRow>(
       `INSERT INTO feedback
-         (device_id, survey_id, survey_version, trigger, nps_score, answers, comment, app_version, platform)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+         (device_id, survey_id, survey_version, trigger, nps_score, answers, comment, app_version, platform,
+          customer_id)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)
        RETURNING *`,
       [
         input.device_id,
@@ -57,6 +59,7 @@ export const feedbackRepository = {
         input.comment,
         input.app_version,
         input.platform,
+        input.customer_id ?? null,
       ]
     ),
 

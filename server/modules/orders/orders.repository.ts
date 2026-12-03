@@ -1,6 +1,7 @@
 import 'server-only';
 import { query, type Queryable } from '@/server/db/pool';
 import type { PaymentStatus } from '@/server/modules/payments/payments.schemas';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import type { CreateOrderInput, OrderStatus } from './orders.schemas';
 
 export type OrderItemRow = {
@@ -162,7 +163,7 @@ export const ordersRepository = {
 
   insert: async (
     tx: Queryable,
-    order: Omit<CreateOrderInput, 'items'> & {
+    order: WithCustomer<Omit<CreateOrderInput, 'items'>> & {
       total: number;
       status: OrderStatus;
       access_token_hash: string;
@@ -172,8 +173,8 @@ export const ordersRepository = {
     const [{ id }] = await tx<{ id: number }>(
       `INSERT INTO orders
          (device_id, first_name, last_name, email, phone, address, city, notes, total,
-          status, access_token_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          status, access_token_hash, customer_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
       [
         order.device_id,
@@ -187,6 +188,7 @@ export const ordersRepository = {
         order.total,
         order.status,
         order.access_token_hash,
+        order.customer_id ?? null,
       ]
     );
     await tx(

@@ -1,6 +1,7 @@
 import 'server-only';
 import { withTransaction } from '@/server/db/pool';
 import { notFound, tooManyRequests } from '@/server/http/errors';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import { feedbackRepository } from './feedback.repository';
 import {
   FEEDBACK_COOLDOWN_HOURS,
@@ -14,7 +15,7 @@ export const feedbackService = {
   getById: (id: number) => feedbackRepository.findById(id),
 
   /** One answer per device and survey every 24 hours (429 otherwise; nothing is stored). */
-  create: (input: CreateFeedbackInput) =>
+  create: (input: WithCustomer<CreateFeedbackInput>) =>
     withTransaction(async (tx) => {
       await feedbackRepository.lockDeviceSurvey(tx, input.device_id, input.survey_id);
       const recent = await feedbackRepository.existsSince(

@@ -6,6 +6,7 @@ import {
   newAccessToken,
   toCustomerOrder,
 } from '@/server/modules/payments/payments.service';
+import type { WithCustomer } from '@/server/modules/customers/customers.schemas';
 import { getWompiConfig } from '@/server/modules/payments/wompi';
 import { notifyOrderChange } from './orders.events';
 import {
@@ -53,7 +54,7 @@ export const ordersService = {
    * Places an order from the app. The response is the app's view of it plus `access_token`,
    * returned only here: the app needs it to read, retry or cancel the order later.
    */
-  create: async ({ items, ...customer }: CreateOrderInput) => {
+  create: async ({ items, ...customer }: WithCustomer<CreateOrderInput>) => {
     getWompiConfig(); // 503 before touching the stock if payments cannot work
     const access = newAccessToken();
 
