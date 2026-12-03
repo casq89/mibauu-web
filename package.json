@@ -12,7 +12,7 @@
     "test:api": "vitest run",
     "admin:create": "tsx scripts/create-admin.ts",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
-    "snapshot:save": "tsx scripts/snapshot.ts save", 
+    "snapshot:save": "tsx scripts/snapshot.ts save",
     "snapshot:restore": "tsx scripts/snapshot.ts restore"
   },
   "dependencies": {
@@ -20,11 +20,11 @@
     "axios": "^1.11.0",
     "formik": "^2.4.6",
     "jose": "^6.2.18",
-    "next": "15.4.3",
+    "next": "15.4.11",
     "pg": "^8.23.1",
-    "react": "19.1.0",
+    "react": "19.1.10",
     "react-confirm-alert": "^3.0.6",
-    "react-dom": "19.1.0",
+    "react-dom": "19.1.10",
     "react-toastify": "^10.0.5",
     "server-only": "^0.0.1",
     "uuid": "^9.0.1",
