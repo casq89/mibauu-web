@@ -1,31 +1,40 @@
 name: Deploy
 
 # Builds the app on GitHub (the VPS is too small to run `next build` comfortably), uploads the
-# result to /opt/mibauu/app on the VPS and restarts the `mibauu-web` service.
-# The server's /opt/mibauu/.env is generated from the GitHub environment's variables and
-# secrets on every deploy. Images (/opt/mibauu/uploads) live outside the app folder and are
-# never touched. Pending database migrations (db/migrations) are applied first, after a
-# backup; if one fails, the deploy stops before the new code is uploaded.
+# result to the VPS and restarts its service. Two targets on the same VPS, picked by branch:
+#   main    -> GitHub environment `production`  -> /opt/mibauu      (mibauu-web, :3001)
+#   develop -> GitHub environment `development` -> /opt/mibauu-dev  (mibauu-dev, :3002)
+# The target's .env is generated from its GitHub environment's variables and secrets on every
+# deploy. Images (<target>/uploads) live outside the app folder and are never touched. Pending
+# database migrations (db/migrations) are applied first, after a backup; if one fails, the
+# deploy stops before the new code is uploaded.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths-ignore:
       - '**.md'
   workflow_dispatch:
 
-# Never run two deploys at the same time; a newer push waits for the running one.
+# Never run two deploys of the same target at the same time; a newer push waits.
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   deploy:
+    # workflow_dispatch can pick any branch: only these two deploy.
+    if: github.ref_name == 'main' || github.ref_name == 'develop'
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
     env:
-      # Read by next.config.ts at build time (allowed image URLs).
-      APP_URL: https://mibauu.com
+      # Read by next.config.ts at build time (allowed image URLs); a variable of the environment.
+      APP_URL: ${{ vars.APP_URL }}
       NEXT_TELEMETRY_DISABLED: 1
+      TARGET_DIR: ${{ github.ref_name == 'main' && '/opt/mibauu' || '/opt/mibauu-dev' }}
+      SERVICE: ${{ github.ref_name == 'main' && 'mibauu-web' || 'mibauu-dev' }}
+      SERVICE_USER: ${{ github.ref_name == 'main' && 'mibauu' || 'mibauu-dev' }}
+      PORT: ${{ github.ref_name == 'main' && '3001' || '3002' }}
+      VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
     steps:
       - uses: actions/checkout@v4
 
@@ -75,26 +84,26 @@ jobs:
           node scripts/build-env-file.mjs > "$env_file"
           rsync -a --backup --suffix=.prev \
             --rsync-path='sudo rsync' \
-            --chown=mibauu:mibauu \
+            --chown="$SERVICE_USER:$SERVICE_USER" \
             --chmod=F600 \
-            "$env_file" ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/mibauu/.env
+            "$env_file" "$VPS:$TARGET_DIR/.env"
 
       # Only the migrations and their runner go up first: the running app does not read them,
-      # and the runner uses the `pg` already installed in /opt/mibauu/app/node_modules.
-      # Migrations must work with the code that is still running (add first, remove later).
+      # and the runner uses the `pg` already installed in <target>/app/node_modules (on the very
+      # first deploy of a target there is none yet: the migrations are skipped and run on the
+      # next deploy). Migrations must work with the code that is still running.
       - name: Migrate database
         run: |
           rsync -az --relative \
             --rsync-path='sudo rsync' \
-            --chown=mibauu:mibauu \
+            --chown="$SERVICE_USER:$SERVICE_USER" \
             ./db/migrations/ ./scripts/migrate.mjs ./scripts/migrate-production.sh \
-            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/mibauu/app/
-          ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
-            'sudo -u mibauu /usr/bin/bash /opt/mibauu/app/scripts/migrate-production.sh'
+            "$VPS:$TARGET_DIR/app/"
+          ssh "$VPS" "sudo -u $SERVICE_USER /usr/bin/bash $TARGET_DIR/app/scripts/migrate-production.sh"
 
       # Uploads the code, the build and node_modules (built on Linux x64, like the VPS).
       # Excluded paths are not deleted on the server either: `.next/cache` keeps the server's
-      # image cache. Files end up owned by the `mibauu` service user.
+      # image cache. Files end up owned by the target's service user.
       - name: Upload
         run: |
           rsync -az --delete \
@@ -104,19 +113,19 @@ jobs:
             --exclude='/.next/cache/' \
             --exclude='.env*' \
             --rsync-path='sudo rsync' \
-            --chown=mibauu:mibauu \
-            ./ ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/mibauu/app/
+            --chown="$SERVICE_USER:$SERVICE_USER" \
+            ./ "$VPS:$TARGET_DIR/app/"
 
       - name: Restart and check
         run: |
-          ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} '
-            sudo systemctl restart mibauu-web
+          ssh "$VPS" "SERVICE=$SERVICE PORT=$PORT bash -s" <<'EOF'
+            sudo systemctl restart "$SERVICE"
             for i in $(seq 1 20); do
-              code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3001/login || true)
-              [ "$code" = "200" ] && echo "mibauu-web is up" && exit 0
+              code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/login" || true)
+              [ "$code" = "200" ] && echo "$SERVICE is up" && exit 0
               sleep 3
             done
-            echo "mibauu-web did not answer 200 on /login" >&2
-            sudo journalctl -u mibauu-web -n 50 --no-pager >&2
+            echo "$SERVICE did not answer 200 on /login" >&2
+            sudo journalctl -u "$SERVICE" -n 50 --no-pager >&2
             exit 1
-          '
+          EOF

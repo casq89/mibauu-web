@@ -63,7 +63,7 @@ PostgreSQL, Caddy and `mibauu-web` are enabled services: they start again after 
 
 ### Deploying an update
 
-**Automatic**: every push to `main` (except Markdown-only changes) runs `.github/workflows/deploy.yml`, also runnable by hand from the Actions tab. It builds on GitHub with `APP_URL=https://mibauu.com`, runs typecheck and lint, rsyncs the repo + `.next` + `node_modules` to `/opt/mibauu/app` (as `mibauu:mibauu`, via `sudo rsync`), restarts `mibauu-web` and waits for `/login` to answer 200. Before that it writes `/opt/mibauu/.env` from the GitHub environment `production` (`scripts/build-env-file.mjs`). `/opt/mibauu/uploads` is never touched.
+**Automatic**: every push to `main` (production) or `develop` (dev environment at https://dev.mibauu.com, see `docs/claude/production.md`), except Markdown-only changes, runs `.github/workflows/deploy.yml`, also runnable by hand from the Actions tab. It builds on GitHub with `APP_URL=https://mibauu.com`, runs typecheck and lint, rsyncs the repo + `.next` + `node_modules` to `/opt/mibauu/app` (as `mibauu:mibauu`, via `sudo rsync`), restarts `mibauu-web` and waits for `/login` to answer 200. Before that it writes `/opt/mibauu/.env` from the GitHub environment `production` (`scripts/build-env-file.mjs`). `/opt/mibauu/uploads` is never touched.
 
 It needs the repository secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key) and `VPS_KNOWN_HOSTS`, the app's variables and secrets in the GitHub environment `production`; and on the VPS, that `VPS_USER` can run `sudo rsync` and `sudo systemctl restart mibauu-web` without a password (root, or a sudoers rule). The repo is public: never write those values in it.
 
