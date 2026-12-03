@@ -125,4 +125,4 @@ Finish with a report in Spanish, in chat, shaped like this:
 
 - State outcomes plainly: if the workflow failed, the report says it failed and why; if something was skipped, say so.
 - Include the run URL (`gh run view <id> --json url`).
-- The workflow writes `/opt/mibauu/.env` from the GitHub environment `production`. A change that needs a new environment variable must have it set there (`gh secret set NAME --env production`, or `gh variable set` for non-secret config) **before** pushing; check with `gh secret list --env production` / `gh variable list --env production` (names only) and call it out.
+- The workflow writes `/opt/mibauu/.env` from the GitHub environment `production`. A change that needs a new environment variable must have it set there (`gh secret set NAME --env production`, or `gh variable set` for non-secret config) **before** pushing; a new secret also needs its `SECRET_NAME: ${{ secrets.NAME }}` line in the workflow's "Write .env" step; check with `gh secret list --env production` / `gh variable list --env production` (names only) and call it out.
