@@ -270,6 +270,102 @@
               }
             }
           ]
+        },
+        {
+          "name": "Fusionar la sesión de invitado en mi cuenta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/me/merge",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "me",
+                "merge"
+              ]
+            },
+            "description": "Se llama justo después de entrar en una cuenta existente. `Authorization` = token de la **cuenta**; `previous_token` = token de la sesión **anónima** de antes (guárdalo en `guestToken`: obtén primero un token anónimo en la carpeta 0, cópialo a `guestToken` y luego entra con la cuenta). Solo se pueden fusionar sesiones anónimas.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{firebaseToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"previous_token\": \"{{guestToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Cuenta lo movido', () => pm.expect(pm.response.json().data[0].moved).to.have.keys('orders','pets','consents','feedback','contact_messages'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar mi cuenta",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "me"
+              ]
+            },
+            "description": "Borra mis datos personales y anonimiza mis pedidos (se conservan para la contabilidad). **409** `You have orders in progress` si tengo pedidos pendientes de pago, pagados sin entregar o enviados. Después la app borra el usuario de Firebase. **¡Usa un token de pruebas!**",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{firebaseToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200 o 409', () => pm.expect([200, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -1211,6 +1307,11 @@
       "key": "customerId",
       "value": "",
       "description": "Se llena con GET /me."
+    },
+    {
+      "key": "guestToken",
+      "value": "",
+      "description": "Token de la sesión anónima de antes de entrar (para fusionar)."
     }
   ]
 }
