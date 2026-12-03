@@ -2,8 +2,9 @@ name: Deploy
 
 # Builds the app on GitHub (the VPS is too small to run `next build` comfortably), uploads the
 # result to /opt/mibauu/app on the VPS and restarts the `mibauu-web` service.
-# Images (/opt/mibauu/uploads) and secrets (/opt/mibauu/.env) live outside the app folder and
-# are never touched. Pending database migrations (db/migrations) are applied first, after a
+# The server's /opt/mibauu/.env is generated from the GitHub environment's variables and
+# secrets on every deploy. Images (/opt/mibauu/uploads) live outside the app folder and are
+# never touched. Pending database migrations (db/migrations) are applied first, after a
 # backup; if one fails, the deploy stops before the new code is uploaded.
 on:
   push:
@@ -45,6 +46,25 @@ jobs:
           echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      # The server's .env comes from this job's GitHub environment: its variables (visible config)
+      # and its secrets, except the VPS_* connection secrets. It goes up before the migrations,
+      # which read it; the previous file stays as .env.prev. Missing required variables stop the
+      # deploy before anything on the server changes. The restart below applies it.
+      - name: Write .env
+        env:
+          ENV_SECRETS: ${{ toJSON(secrets) }}
+          ENV_VARS: ${{ toJSON(vars) }}
+        run: |
+          umask 077
+          env_file="$RUNNER_TEMP/app.env"
+          trap 'rm -f "$env_file"' EXIT
+          node scripts/build-env-file.mjs > "$env_file"
+          rsync -a --backup --suffix=.prev \
+            --rsync-path='sudo rsync' \
+            --chown=mibauu:mibauu \
+            --chmod=F600 \
+            "$env_file" ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/mibauu/.env
 
       # Only the migrations and their runner go up first: the running app does not read them,
       # and the runner uses the `pg` already installed in /opt/mibauu/app/node_modules.

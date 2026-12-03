@@ -55,7 +55,7 @@ Self-managed Ubuntu VPS, shared with another site (it has its own Caddy block an
 | App | systemd service `mibauu-web` (user `mibauu`), `next start -H 127.0.0.1 -p 3001` |
 | Code | `/opt/mibauu/app` (replaced on every deploy) |
 | Images | `/opt/mibauu/uploads` (`UPLOADS_DIR`, outside the app folder so deploys never touch it) |
-| Environment | `/opt/mibauu/.env` (root/mibauu only, `chmod 600`): `DATABASE_URL`, `JWT_SECRET`, `APP_URL=https://mibauu.com`, `UPLOADS_DIR`, `NODE_ENV=production` |
+| Environment | `/opt/mibauu/.env` (root/mibauu only, `chmod 600`), written by every deploy from the GitHub environment `production` (variables + secrets): `DATABASE_URL`, `JWT_SECRET`, `APP_URL=https://mibauu.com`, `UPLOADS_DIR`, `NODE_ENV=production`, Wompi and Resend keys… Do not edit it on the server; the previous one is kept as `.env.prev` |
 | Database | PostgreSQL 18 (system service, listens on localhost only), database/role `mibauu`, ICU `es` collation. Connection string also in `/root/mibauu-db.env` |
 | Backups | `/usr/local/bin/mibauu-backup` (cron `/etc/cron.d/mibauu-backup`, daily 03:30): `pg_dump -Fc` + images tarball in `/var/backups/mibauu`, kept 14 days. Copy them off the server regularly |
 
@@ -63,9 +63,9 @@ PostgreSQL, Caddy and `mibauu-web` are enabled services: they start again after 
 
 ### Deploying an update
 
-**Automatic**: every push to `main` (except Markdown-only changes) runs `.github/workflows/deploy.yml`, also runnable by hand from the Actions tab. It builds on GitHub with `APP_URL=https://mibauu.com`, runs typecheck and lint, rsyncs the repo + `.next` + `node_modules` to `/opt/mibauu/app` (as `mibauu:mibauu`, via `sudo rsync`), restarts `mibauu-web` and waits for `/login` to answer 200. `/opt/mibauu/uploads` and `/opt/mibauu/.env` are never touched.
+**Automatic**: every push to `main` (except Markdown-only changes) runs `.github/workflows/deploy.yml`, also runnable by hand from the Actions tab. It builds on GitHub with `APP_URL=https://mibauu.com`, runs typecheck and lint, rsyncs the repo + `.next` + `node_modules` to `/opt/mibauu/app` (as `mibauu:mibauu`, via `sudo rsync`), restarts `mibauu-web` and waits for `/login` to answer 200. Before that it writes `/opt/mibauu/.env` from the GitHub environment `production` (`scripts/build-env-file.mjs`). `/opt/mibauu/uploads` is never touched.
 
-It needs, in the GitHub environment `production`, the secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key) and `VPS_KNOWN_HOSTS`; and on the VPS, that `VPS_USER` can run `sudo rsync` and `sudo systemctl restart mibauu-web` without a password (root, or a sudoers rule). The repo is public: never write those values in it.
+It needs the repository secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key) and `VPS_KNOWN_HOSTS`, the app's variables and secrets in the GitHub environment `production`; and on the VPS, that `VPS_USER` can run `sudo rsync` and `sudo systemctl restart mibauu-web` without a password (root, or a sudoers rule). The repo is public: never write those values in it.
 
 **Database migrations are manual**: apply new `db/migrations` scripts on the VPS *before* pushing code that needs them:
 

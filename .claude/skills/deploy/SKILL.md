@@ -120,9 +120,9 @@ Finish with a report in Spanish, in chat, shaped like this:
 |---|---|
 
 ### Notas
-- <migraciones aplicadas, cambios que afectan a la app móvil (contrato de la API, rutas legacy), variables de entorno nuevas en /opt/mibauu/.env, pasos manuales, o "Sin incidencias">
+- <migraciones aplicadas, cambios que afectan a la app móvil (contrato de la API, rutas legacy), variables de entorno nuevas en el environment `production` de GitHub, pasos manuales, o "Sin incidencias">
 ```
 
 - State outcomes plainly: if the workflow failed, the report says it failed and why; if something was skipped, say so.
 - Include the run URL (`gh run view <id> --json url`).
-- New environment variables are not deployed by the workflow: the user must add them to `/opt/mibauu/.env` on the VPS and restart `mibauu-web`. Call this out.
+- The workflow writes `/opt/mibauu/.env` from the GitHub environment `production`. A change that needs a new environment variable must have it set there (`gh secret set NAME --env production`, or `gh variable set` for non-secret config) **before** pushing; check with `gh secret list --env production` / `gh variable list --env production` (names only) and call it out.
