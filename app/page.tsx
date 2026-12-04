@@ -78,8 +78,8 @@ const loadCatalog = async () => {
 // Hides .reveal sections until the reveal-on-scroll script runs (see landing.css, section 17).
 const JS_FLAG_SCRIPT = "document.documentElement.classList.add('js');";
 
-const BLOBS = ['blob-1', 'blob-3', 'blob-2', 'blob-4', 'blob-1'];
-const TINTS = ['tint-pink', 'tint-choco', 'tint-pink-soft', 'tint-rose'];
+// const BLOBS = ['blob-1', 'blob-3', 'blob-2', 'blob-4', 'blob-1'];
+// const TINTS = ['tint-pink', 'tint-choco', 'tint-pink-soft', 'tint-rose'];
 
 const NAV_LINKS = [
   { href: '#tienda', label: 'Tienda', needs: 'categories' },
@@ -274,8 +274,8 @@ export default async function Home() {
   );
 
   // Category grid: the first card is the big one, the rest share ceil((n - 1) / 2) columns.
-  const otherCategories = categories.length - 1;
-  const categoryColumns = Math.ceil(otherCategories / 2);
+  //const otherCategories = categories.length - 1;
+  //const categoryColumns = Math.ceil(otherCategories / 2);
 
   const navList = navLinks.map((link) => (
     <li key={link.href}>
