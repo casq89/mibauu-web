@@ -3,7 +3,7 @@
 Read before adding or changing any route under `app/api/`, a response shape, a status code, or the SSE stream. This file is the **source of truth of the contract** the mobile app uses (`../mibauu-mobile-v2/docs/claude/backend-contract.md` keeps a summary).
 
 
-Postman: `docs/postman/` has the collection (`mibauu-api.postman_collection.json`) and the local / production environments; keep them in step with this file when an endpoint changes.
+Postman: `docs/postman/` has the collection (`mibauu-api.postman_collection.json`, every route below: mobile app folders 0–5, dashboard folder 6) and the local / dev / production environments (`mibauu-{local,dev,production}.postman_environment.json`); its scripts save tokens and ids in the active environment. Keep them in step with this file when an endpoint changes.
 
 ## Contract rules
 
