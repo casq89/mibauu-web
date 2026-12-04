@@ -56,7 +56,7 @@ Self-managed Ubuntu VPS, shared with another site (it has its own Caddy block an
 | Code | `/opt/mibauu/app` (replaced on every deploy) |
 | Images | `/opt/mibauu/uploads` (`UPLOADS_DIR`, outside the app folder so deploys never touch it) |
 | Environment | `/opt/mibauu/.env` (root/mibauu only, `chmod 600`), written by every deploy from the GitHub environment `production` (variables + secrets): `DATABASE_URL`, `JWT_SECRET`, `APP_URL=https://mibauu.com`, `UPLOADS_DIR`, `NODE_ENV=production`, Wompi and Resend keys… Do not edit it on the server; the previous one is kept as `.env.prev` |
-| Database | PostgreSQL 18 (system service, listens on localhost only), database/role `mibauu`, ICU `es` collation. Connection string also in `/root/mibauu-db.env` |
+| Database | PostgreSQL 18 (system service, listens on localhost only), database/role `mibauu`, ICU `es` collation. The connection string lives only in the GitHub secret `DATABASE_URL` (and so in `/opt/mibauu/.env`); for an admin shell use `sudo -u postgres psql -d mibauu` |
 | Backups | `/usr/local/bin/mibauu-backup` (cron `/etc/cron.d/mibauu-backup`, daily 03:30): `pg_dump -Fc` + images tarball in `/var/backups/mibauu`, kept 14 days. Copy them off the server regularly |
 
 PostgreSQL, Caddy and `mibauu-web` are enabled services: they start again after a reboot, and the app restarts on failure.
@@ -67,11 +67,13 @@ PostgreSQL, Caddy and `mibauu-web` are enabled services: they start again after 
 
 It needs the repository secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key) and `VPS_KNOWN_HOSTS`, the app's variables and secrets in the GitHub environment `production`; and on the VPS, that `VPS_USER` can run `sudo rsync` and `sudo systemctl restart mibauu-web` without a password (root, or a sudoers rule). The repo is public: never write those values in it.
 
-**Database migrations are manual**: apply new `db/migrations` scripts on the VPS *before* pushing code that needs them:
+**Database migrations are automatic**: the deploy workflow applies the pending `db/migrations` scripts (after a database backup) before replacing the code, and a failed migration stops the deploy. To run them by hand (e.g. in the manual fallback below, once the new `db/migrations` and `scripts/` are in `/opt/mibauu/app`), as root:
 
 ```bash
-. /root/mibauu-db.env && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /path/to/db/migrations/<file>.sql
+sudo -u mibauu /usr/bin/bash /opt/mibauu/app/scripts/migrate-production.sh
 ```
+
+Run them as `mibauu`, not as `postgres`: objects created by `postgres` would not belong to the app's role.
 
 **Manual fallback** (e.g. GitHub Actions unavailable), on the VPS as root once the new code is in `/opt/mibauu/app`. `APP_URL` must be set at build time (read by `next.config.ts`), hence the sourced `.env`:
 
