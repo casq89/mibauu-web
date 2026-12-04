@@ -274,7 +274,7 @@ export default async function Home() {
   );
 
   // Category grid: the first card is the big one, the rest share ceil((n - 1) / 2) columns.
-  const otherCategories = categories.length - 1;
+  //const otherCategories = categories.length - 1;
   //const categoryColumns = Math.ceil(otherCategories / 2);
 
   const navList = navLinks.map((link) => (
