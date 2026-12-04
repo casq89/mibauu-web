@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import Image from 'next/image';
-import type { CSSProperties, ReactNode } from 'react';
+//import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Fraunces, Plus_Jakarta_Sans } from 'next/font/google';
 import { categoriesService } from '@/server/modules/categories/categories.service';
 import { offersService } from '@/server/modules/offers/offers.service';
 import { productsService } from '@/server/modules/products/products.service';
-import { formatPrice } from '@/utils/format';
-import { finalPrice } from '@/utils/products';
+// import { formatPrice } from '@/utils/format';
+// import { finalPrice } from '@/utils/products';
 import { Icon, type IconName, PetArt, ProductArt } from './_landing/art';
 import {
   LandingBehaviors,
