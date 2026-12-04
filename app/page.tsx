@@ -478,7 +478,7 @@ export default async function Home() {
         </section>
 
         {/* Categories (enabled categories from the database) */}
-        {hasCategories && (
+        {/* {hasCategories && (
           <section
             className="section reveal"
             id="tienda"
@@ -543,7 +543,7 @@ export default async function Home() {
               </div>
             </div>
           </section>
-        )}
+        )} */}
 
         {/* How it works */}
         <section
@@ -752,7 +752,7 @@ export default async function Home() {
         </section>
 
         {/* Active offer (first enabled offer, the same one the mobile app shows as its banner) */}
-        {offer && (
+        {/* {offer && (
           <section
             className="promo reveal"
             id="promociones"
@@ -783,10 +783,10 @@ export default async function Home() {
               </div>
             </div>
           </section>
-        )}
+        )} */}
 
         {/* Featured products (available products from the database, promotions first) */}
-        {hasProducts && (
+        {/* {hasProducts && (
           <section
             className="section products reveal"
             id="destacados"
@@ -901,7 +901,7 @@ export default async function Home() {
               </ul>
             </div>
           </section>
-        )}
+        )} */}
 
         {/* Launch offer: waitlist */}
         <section className="offer reveal" aria-labelledby="offer-title">
